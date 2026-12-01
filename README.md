@@ -109,7 +109,7 @@ O launcher inicia ou reutiliza o dashboard e a API naquele computador:
 | Dashboard | `http://localhost:8080/` | Acesso local |
 | API HTTP | `http://localhost:8000` | Dashboard e desenvolvimento local |
 
-O dashboard usa HTTP local e encaminha `/api/v1/latest` e `/api/v1/history` para a API.
+O dashboard usa HTTP local e encaminha `/api/v1/health`, `/api/v1/latest`, `/api/v1/history` e as ações de alerta para a API.
 O banco SQLite fica em `CURA/readings.sqlite3` e mantém as leituras e alertas entre reinicializações do serviço nesse computador. Para iniciar sem conflito caso as portas padrão já estejam em uso, configure portas alternativas antes de executar:
 
 ```powershell
@@ -145,9 +145,9 @@ $env:DEVICE_TOKEN = $token
 py -3 tools/dev_services.py
 ```
 
-Copie esse token para `DEVICE_API_TOKEN` em `CURA/include/secrets.h`. Para a placa física, configure `DEVICE_API_URL` com o IPv4 do computador que está rodando a API, por exemplo `http://192.168.1.25:8000/api/v1/readings` (descubra o endereço com `ipconfig` no Windows). A placa e o computador precisam estar na mesma rede local; permita conexões TCP de entrada na porta `8000` somente no perfil de rede privada, se o firewall solicitar. Não crie encaminhamento de portas no roteador nem libere a porta para redes públicas.
+Copie esse token para `DEVICE_API_TOKEN` em `CURA/include/secrets.h`. Para a placa física, configure `DEVICE_API_URL` com o IPv4 do computador que está rodando a API, por exemplo `http://192.168.1.25:8000/api/v1/readings` (descubra o endereço com `ipconfig` no Windows). A placa e o computador precisam estar na mesma rede local; permita conexões TCP de entrada na porta da API somente no perfil de rede privada, se o firewall solicitar. Não crie encaminhamento de portas no roteador nem libere a porta para redes públicas.
 
-Para Wokwi remoto, use o **Private IoT Gateway** no computador que executa a API. O firmware simulado já envia para `host.wokwi.internal:8000`; o gateway precisa estar ativo e autorizado a acessar o serviço local. Configure o mesmo `DEVICE_API_TOKEN` no `secrets.h` antes de iniciar a simulação. Redes escolares podem bloquear conexões entre dispositivos ou o gateway; nesse caso, a política de rede precisa permitir o tráfego local.
+Para Wokwi remoto, use o **Private IoT Gateway** no computador que executa a API. O firmware simulado envia para `host.wokwi.internal:8000`; o gateway precisa estar ativo e autorizado a acessar o serviço local. Se usar uma porta diferente de `8000`, ajuste `WOKWI_API_URL` em `CURA/include/secrets.h` para `http://host.wokwi.internal:<porta>/api/v1/readings`. Configure o mesmo `DEVICE_API_TOKEN` no `secrets.h` antes de iniciar a simulação. Redes escolares podem bloquear conexões entre dispositivos ou o gateway; nesse caso, a política de rede precisa permitir o tráfego local.
 
 O servidor do dashboard continua restrito ao próprio computador em `127.0.0.1:8080`. A API, quando configurada para aceitar a rede, valida o token em todas as rotas de telemetria e recusa iniciar com o token padrão ou com menos de 32 caracteres. O servidor web redireciona a raiz para `docs/pages/index.html` e entrega os arquivos estáticos de `docs/`; o proxy do dashboard encaminha o token sem expô-lo ao JavaScript. O CORS permanece limitado a `http://localhost:8080`.
 
@@ -246,7 +246,7 @@ python3 -m unittest discover -s test -v
 
 Os testes de API executam cenários simulados reproduzíveis de leitura normal, falta de contato, queda com sinal repetido, pânico, reconhecimento e resolução de alertas. Eles usam um banco temporário e não alteram `CURA/readings.sqlite3`. Para o cenário interativo do MPU6050 no simulador, use `CURA/fall_detection.scenario.yaml`.
 
-A API oferece `POST /api/v1/readings`, `GET /api/v1/latest`, `GET /api/v1/history` e `GET /api/v1/health`. Alertas podem ser reconhecidos ou resolvidos com `POST /api/v1/alerts/{id}/acknowledge` e `POST /api/v1/alerts/{id}/resolve`. Os endpoints de leitura, histórico e ações de alerta também são acessíveis pelo proxy do dashboard na mesma origem.
+A API oferece `POST /api/v1/readings`, `GET /api/v1/latest`, `GET /api/v1/history` e `GET /api/v1/health`. Alertas podem ser reconhecidos ou resolvidos com `POST /api/v1/alerts/{id}/acknowledge` e `POST /api/v1/alerts/{id}/resolve`. Os endpoints de saúde, leitura, histórico e ações de alerta também são acessíveis pelo proxy do dashboard na mesma origem.
 
 No serviço integrado, confira a disponibilidade da API, do banco e dos arquivos do dashboard com:
 

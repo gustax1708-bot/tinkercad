@@ -46,8 +46,7 @@
   color: #d3e3b7;
   background: #223e36;
   font:
-    10px "DM Mono",
-    monospace;
+    10px var(--font-mono);
 }
 
 .board-pin {
@@ -114,8 +113,7 @@
   border: 1px solid rgba(212, 234, 210, 0.35);
   background: rgba(20, 57, 48, 0.55);
   font:
-    9px "DM Mono",
-    monospace;
+    9px var(--font-mono);
 }
 
 .hardware-label-one {
@@ -149,9 +147,8 @@
 
 .component-state {
   color: var(--deep-mint);
-  font:
-    10px "DM Mono",
-    monospace;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .component-state i {
@@ -248,8 +245,7 @@
   color: #d3e3b7;
   background: #223e36;
   font:
-    9px "DM Mono",
-    monospace;
+    9px var(--font-mono);
 }
 
 .mini-board i {
@@ -288,8 +284,7 @@
   gap: 5px;
   color: #789087;
   font:
-    8px "DM Mono",
-    monospace;
+    8px var(--font-mono);
 }
 
 .pin-line span {
@@ -335,7 +330,7 @@
 
 .component-meta strong {
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .sensor-item {
@@ -357,20 +352,19 @@
 }
 
 .sensor-item strong {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .sensor-item small {
   color: #929e96;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .sensor-pin {
   margin-left: auto;
   color: #89978f;
   font:
-    9px "DM Mono",
-    monospace;
+    9px var(--font-mono);
 }
 
 .sensor-badge,
@@ -444,8 +438,7 @@
 .connection-list span {
   color: #7b8780;
   font:
-    10px "DM Mono",
-    monospace;
+    10px var(--font-mono);
   text-align: right;
 }
 
@@ -458,12 +451,12 @@
 }
 
 .wiring-node strong {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .wiring-node small {
   color: #929e96;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .wire {
@@ -499,8 +492,7 @@
   transform: translateX(-50%);
   color: #89978f;
   font:
-    8px "DM Mono",
-    monospace;
+    8px var(--font-mono);
   white-space: nowrap;
 }
 
@@ -526,15 +518,14 @@
 
 .power-reading span {
   color: var(--orange);
-  font:
-    12px "DM Mono",
-    monospace;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .power-reading small {
   margin-left: auto;
   color: #929e96;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .power-bar {
@@ -557,9 +548,8 @@
   justify-content: space-between;
   margin-top: 11px;
   color: #789087;
-  font:
-    10px "DM Mono",
-    monospace;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .power-footer i {
@@ -587,13 +577,12 @@
 
 .power-stats small {
   color: #929e96;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .power-stats b {
   font:
-    11px "DM Mono",
-    monospace;
+    11px var(--font-mono);
 }
 
 .hardware-docs {
@@ -635,12 +624,12 @@
 }
 
 .hardware-doc strong {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .hardware-doc small {
   color: #929e96;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .hardware-doc > svg {

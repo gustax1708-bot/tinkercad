@@ -18,8 +18,17 @@ document.addEventListener("DOMContentLoaded", () => {
           document.documentElement.dataset.apiBase ||
           window.CUIDA_API_URL ||
           window.location.origin;
+        const baseUrl = apiBase.replace(/\/$/, "");
+        const healthResponse = await fetch(`${baseUrl}/api/v1/health`, {
+          cache: "no-store",
+        });
+        if (!healthResponse.ok) throw new Error("API indisponível");
+        const health = await healthResponse.json();
+        if (health.status !== "ok" || health.database !== "ok") {
+          throw new Error("API ou banco indisponível");
+        }
         const response = await fetch(
-          `${apiBase.replace(/\/$/, "")}/api/v1/latest`,
+          `${baseUrl}/api/v1/latest`,
           { cache: "no-store" },
         );
         if (!response.ok) throw new Error("API indisponível");

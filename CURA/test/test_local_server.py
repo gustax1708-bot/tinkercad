@@ -62,6 +62,27 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(kwargs["data"], b"")
         self.assertIn("X-Device-Token", kwargs["headers"])
 
+    def test_api_health_is_proxied_without_exposing_device_token_to_frontend(self):
+        response_body = json.dumps({"status": "ok", "database": "ok"})
+        with patch.object(
+            dev_services,
+            "get_response",
+            return_value=(200, response_body.encode("utf-8")),
+        ) as proxy_request:
+            self.connection.request("GET", "/api/v1/health")
+            response = self.connection.getresponse()
+            body = json.loads(response.read())
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body, {"status": "ok", "database": "ok"})
+        self.assertIsNone(response.getheader("X-Device-Token"))
+        args, kwargs = proxy_request.call_args
+        self.assertEqual(args[0], f"{dev_services.API_BASE_URL}/api/v1/health")
+        self.assertEqual(kwargs["method"], "GET")
+        self.assertEqual(
+            kwargs["headers"]["X-Device-Token"], dev_services.DEVICE_TOKEN
+        )
+
     def test_api_outage_is_returned_as_service_unavailable(self):
         with patch.object(dev_services, "get_response", return_value=(None, b"")):
             self.connection.request("GET", "/api/v1/latest")

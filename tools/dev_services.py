@@ -105,23 +105,12 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         request_path = urlsplit(self.path).path
-        if request_path in ("/api/v1/latest", "/api/v1/history"):
-            status, body = get_response(
-                f"{API_BASE_URL}{self.path}",
-                headers={"X-Device-Token": DEVICE_TOKEN},
-            )
-            if status is None:
-                status = 503
-                body = json.dumps({"error": "api indisponivel"}).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except BrokenPipeError:
-                pass
+        if request_path in (
+            "/api/v1/health",
+            "/api/v1/latest",
+            "/api/v1/history",
+        ):
+            self.proxy_api_request("GET")
             return
         if request_path in ("/", "/index.html"):
             self.send_response(302)
@@ -139,14 +128,19 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
         if not request_path.startswith("/api/v1/alerts/"):
             self.send_error(404, "Not found")
             return
+        self.proxy_api_request("POST")
+
+    def proxy_api_request(self, method):
+        headers = {"X-Device-Token": DEVICE_TOKEN}
+        data = None
+        if method == "POST":
+            headers["Content-Length"] = "0"
+            data = b""
         status, body = get_response(
             f"{API_BASE_URL}{self.path}",
-            headers={
-                "X-Device-Token": DEVICE_TOKEN,
-                "Content-Length": "0",
-            },
-            data=b"",
-            method="POST",
+            headers=headers,
+            data=data,
+            method=method,
         )
         if status is None:
             status = 503

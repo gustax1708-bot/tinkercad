@@ -11,7 +11,10 @@
 #endif
 constexpr char kWifiSsid[] = "Wokwi-GUEST";
 constexpr char kWifiPassword[] = "";
-constexpr char kApiUrl[] = "http://host.wokwi.internal:8000/api/v1/readings";
+#ifndef WOKWI_API_URL
+#define WOKWI_API_URL "http://host.wokwi.internal:8000/api/v1/readings"
+#endif
+constexpr char kApiUrl[] = WOKWI_API_URL;
 constexpr uint8_t kWifiChannel = 6;
 constexpr char kDeviceToken[] = CUIDA_DEVICE_TOKEN;
 constexpr char kDeviceId[] = "pulseira-01";

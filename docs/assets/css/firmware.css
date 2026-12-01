@@ -81,8 +81,7 @@
   margin: 17px 0 0;
   color: #d2e7c4;
   font:
-    11px/1.7 "DM Mono",
-    monospace;
+    11px/1.7 var(--font-mono);
 }
 
 .code-window b {
@@ -148,8 +147,7 @@
   color: #086bb5;
   background: #f4faf5;
   font:
-    10px "DM Mono",
-    monospace;
+    10px var(--font-mono);
 }
 
 .code-toolbar svg {
@@ -161,8 +159,7 @@
   color: #74817b;
   background: transparent;
   font:
-    10px "DM Mono",
-    monospace;
+    10px var(--font-mono);
 }
 
 .code-block {
@@ -174,8 +171,7 @@
   background: #1d2b28;
   color: #dce9d9;
   font:
-    11px/1.65 "DM Mono",
-    monospace;
+    11px/1.65 var(--font-mono);
 }
 
 .code-comment {
@@ -204,8 +200,7 @@
   margin-top: 12px;
   color: #9aa79f;
   font:
-    10px "DM Mono",
-    monospace;
+    10px var(--font-mono);
 }
 
 .release-item {
@@ -244,14 +239,13 @@
 .release-item p {
   margin: 5px 0;
   color: #69776f;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .release-item small {
   color: #9aa49f;
   font:
-    9px "DM Mono",
-    monospace;
+    10px var(--font-mono);
 }
 
 .release-button {
@@ -269,8 +263,7 @@
   margin: 0 0 9px;
   color: #b4c9bc;
   font:
-    10px/1.4 "DM Mono",
-    monospace;
+    10px/1.4 var(--font-mono);
 }
 
 .terminal-output p:last-child {
@@ -293,7 +286,7 @@
   padding: 12px 0;
   border-bottom: 1px solid #edf0ed;
   color: #7b8780;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .config-row:last-child {
@@ -303,13 +296,12 @@
 .config-row strong {
   color: #16211e;
   text-align: right;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .mono-value {
   font:
-    10px "DM Mono",
-    monospace;
+    10px var(--font-mono);
 }
 
 .dependency-list {
@@ -345,7 +337,7 @@
 
 .dependency-list small {
   color: #929e96;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 @media (max-width: 1050px) {
