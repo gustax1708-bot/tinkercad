@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import api
 
@@ -17,10 +17,16 @@ class ApiHttpTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.original_database = api.DATABASE
         self.original_token = api.DEVICE_TOKEN
-        self.original_admin_token = api.ADMIN_TOKEN
+        self.original_admin_username = api.ADMIN_USERNAME
+        self.original_admin_password = api.ADMIN_PASSWORD
+        self.original_admin_session_secret = api.ADMIN_SESSION_SECRET
         api.DATABASE = Path(self.temp_dir.name) / "readings.sqlite3"
         api.DEVICE_TOKEN = "test-token"
-        api.ADMIN_TOKEN = "test-admin-token"
+        api.ADMIN_USERNAME = "test-admin"
+        api.ADMIN_PASSWORD = "test-admin-password"
+        api.ADMIN_SESSION_SECRET = "test-admin-session-secret-" * 2
+        api.LOGIN_ATTEMPTS.clear()
+        self.admin_session_token = None
         self.server = api.ThreadingHTTPServer(("127.0.0.1", 0), api.ApiHandler)
         self.server_thread = threading.Thread(
             target=self.server.serve_forever, daemon=True
@@ -37,8 +43,28 @@ class ApiHttpTests(unittest.TestCase):
         self.server_thread.join(timeout=2)
         api.DATABASE = self.original_database
         api.DEVICE_TOKEN = self.original_token
-        api.ADMIN_TOKEN = self.original_admin_token
+        api.ADMIN_USERNAME = self.original_admin_username
+        api.ADMIN_PASSWORD = self.original_admin_password
+        api.ADMIN_SESSION_SECRET = self.original_admin_session_secret
+        api.LOGIN_ATTEMPTS.clear()
         self.temp_dir.cleanup()
+
+    def login(self, username="test-admin", password="test-admin-password"):
+        self.connection.request(
+            "POST",
+            "/api/v1/admin/login",
+            json.dumps({"username": username, "password": password}),
+            {"Content-Type": "application/json"},
+        )
+        response = self.connection.getresponse()
+        return response.status, json.loads(response.read())
+
+    def admin_session(self):
+        if self.admin_session_token is None:
+            status, result = self.login()
+            self.assertEqual(status, 200)
+            self.admin_session_token = result["session_token"]
+        return self.admin_session_token
 
     def post_reading(self, payload, token="test-token"):
         self.connection.request(
@@ -53,11 +79,12 @@ class ApiHttpTests(unittest.TestCase):
         response = self.connection.getresponse()
         return response.status, json.loads(response.read())
 
-    def post_alert_action(self, alert_id, action, token="test-admin-token"):
+    def post_alert_action(self, alert_id, action, token=None):
+        session = token if token is not None else self.admin_session()
         self.connection.request(
             "POST",
             f"/api/v1/alerts/{alert_id}/{action}",
-            headers={"X-Admin-Token": token},
+            headers={"X-Admin-Session": session},
         )
         response = self.connection.getresponse()
         return response.status, json.loads(response.read())
@@ -99,9 +126,7 @@ class ApiHttpTests(unittest.TestCase):
 
     def test_telemetry_endpoints_are_not_cached(self):
         for path in ("/api/v1/latest", "/api/v1/history", "/api/v1/health"):
-            self.connection.request(
-                "GET", path, headers={"X-Admin-Token": "test-admin-token"}
-            )
+            self.connection.request("GET", path)
             response = self.connection.getresponse()
             response.read()
             self.assertEqual(response.status, 200)
@@ -139,54 +164,21 @@ class ApiHttpTests(unittest.TestCase):
                 response.getheader("Access-Control-Allow-Origin"), expected
             )
             self.assertIn(
-                "X-Admin-Token",
+                "X-Admin-Session",
                 response.getheader("Access-Control-Allow-Headers"),
             )
 
-    def test_dashboard_reads_and_alert_actions_require_admin_token(self):
+    def test_telemetry_reads_are_public_but_admin_routes_require_session(self):
         for path in ("/api/v1/latest", "/api/v1/history"):
-            self.connection.request(
-                "GET",
-                path,
-                headers={"Origin": "https://gustax1708-bot.github.io"},
-            )
-            response = self.connection.getresponse()
-            response.read()
-            self.assertEqual(response.status, 401)
-            self.assertEqual(
-                response.getheader("Access-Control-Allow-Origin"),
-                "https://gustax1708-bot.github.io",
-            )
-
-            self.connection.request(
-                "GET",
-                path,
-                headers={"X-Device-Token": "test-token"},
-            )
-            response = self.connection.getresponse()
-            response.read()
-            self.assertEqual(response.status, 401)
-
-            self.connection.request(
-                "GET",
-                path,
-                headers={
-                    "Origin": "https://gustax1708-bot.github.io",
-                    "X-Admin-Token": "test-admin-token",
-                },
-            )
+            self.connection.request("GET", path)
             response = self.connection.getresponse()
             response.read()
             self.assertEqual(response.status, 200)
 
-        self.connection.request(
-            "GET",
-            "/api/v1/health",
-            headers={"Origin": "https://gustax1708-bot.github.io"},
-        )
+        self.connection.request("GET", "/api/v1/admin/logs")
         response = self.connection.getresponse()
         response.read()
-        self.assertEqual(response.status, 200)
+        self.assertEqual(response.status, 401)
 
         self.connection.request(
             "POST",
@@ -196,6 +188,68 @@ class ApiHttpTests(unittest.TestCase):
         response = self.connection.getresponse()
         response.read()
         self.assertEqual(response.status, 401)
+
+        token = self.admin_session()
+        self.connection.request(
+            "GET",
+            "/api/v1/admin/logs",
+            headers={"X-Admin-Session": token},
+        )
+        response = self.connection.getresponse()
+        logs = json.loads(response.read())
+        self.assertEqual(response.status, 200)
+        self.assertTrue(any(log["event_type"] == "admin_login_success" for log in logs["logs"]))
+
+    def test_login_failures_are_logged_without_storing_passwords_and_rate_limited(self):
+        token = self.admin_session()
+        for attempt in range(api.LOGIN_ATTEMPT_LIMIT):
+            status, _ = self.login(
+                username="unknown-user",
+                password="sensitive-test-password",
+            )
+            self.assertEqual(status, 401)
+
+        status, _ = self.login(
+            username="unknown-user",
+            password="sensitive-test-password",
+        )
+        self.assertEqual(status, 429)
+
+        self.connection.request(
+            "GET",
+            "/api/v1/admin/logs",
+            headers={"X-Admin-Session": token},
+        )
+        response = self.connection.getresponse()
+        logs = json.loads(response.read())["logs"]
+        failed_logins = [
+            log for log in logs if log["event_type"] == "admin_login_failure"
+        ]
+        self.assertEqual(len(failed_logins), api.LOGIN_ATTEMPT_LIMIT + 1)
+        self.assertTrue(all(log["username"] == "unknown-user" for log in failed_logins))
+        self.assertNotIn(
+            "sensitive-test-password",
+            json.dumps(failed_logins),
+        )
+
+    def test_malformed_admin_session_is_rejected(self):
+        for token in (
+            "not-a-session",
+            "\u00ff.signature",
+            "payload.\u00ff",
+            "a" * 2049,
+        ):
+            with self.subTest(token=token[:20]):
+                self.assertFalse(api.admin_session_is_valid(token))
+
+    def test_admin_session_signature_and_expiration_are_verified(self):
+        with patch("api.time.time", return_value=1000):
+            token, expires_at = api.create_admin_session_token(api.ADMIN_USERNAME)
+
+        with patch("api.time.time", return_value=1001):
+            self.assertTrue(api.admin_session_is_valid(token))
+        with patch("api.time.time", return_value=expires_at):
+            self.assertFalse(api.admin_session_is_valid(token))
 
     def test_device_writes_still_require_token(self):
         self.connection.request(
@@ -241,9 +295,7 @@ class ApiHttpTests(unittest.TestCase):
         status, _ = self.post_reading(routine)
         self.assertEqual(status, 201)
 
-        self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
-        )
+        self.connection.request("GET", "/api/v1/latest")
         response = self.connection.getresponse()
         result = json.loads(response.read())
         self.assertEqual(response.status, 200)
@@ -284,9 +336,7 @@ class ApiHttpTests(unittest.TestCase):
             self.post_reading({**normal, "panic": True})[0], 201
         )
 
-        self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
-        )
+        self.connection.request("GET", "/api/v1/latest")
         response = self.connection.getresponse()
         latest = json.loads(response.read())
         self.assertEqual(response.status, 200)
@@ -314,9 +364,7 @@ class ApiHttpTests(unittest.TestCase):
             self.post_alert_action(alerts[0]["id"], "dismiss")[0], 404
         )
 
-        self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
-        )
+        self.connection.request("GET", "/api/v1/latest")
         response = self.connection.getresponse()
         remaining = json.loads(response.read())["active_alerts"]
         self.assertEqual(len(remaining), 2)
@@ -336,9 +384,7 @@ class ApiHttpTests(unittest.TestCase):
         panic = {**normal, "panic": True, "sensor_contact": False}
         self.assertEqual(self.post_reading(panic)[0], 201)
 
-        self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
-        )
+        self.connection.request("GET", "/api/v1/latest")
         response = self.connection.getresponse()
         result = json.loads(response.read())
         self.assertEqual(response.status, 200)
@@ -366,9 +412,8 @@ class ApiHttpTests(unittest.TestCase):
         status, _ = self.post_reading({"panic": True}, token="wrong")
         self.assertEqual(status, 401)
 
-    def test_api_allows_loopback_with_development_token(self):
+    def test_api_allows_loopback_with_development_credentials(self):
         original_token = api.DEVICE_TOKEN
-        original_admin_token = api.ADMIN_TOKEN
         original_host = api.HOST
         try:
             self.assertEqual(
@@ -378,36 +423,44 @@ class ApiHttpTests(unittest.TestCase):
             self.assertEqual(api.API_CORS_ORIGIN, "http://localhost:8080")
             api.HOST = "127.0.0.1"
             api.DEVICE_TOKEN = "dev-token"
-            api.ADMIN_TOKEN = "dev-admin-token"
             api.validate_security_configuration()
         finally:
             api.DEVICE_TOKEN = original_token
-            api.ADMIN_TOKEN = original_admin_token
             api.HOST = original_host
 
-    def test_network_bind_requires_strong_distinct_tokens(self):
+    def test_network_bind_requires_strong_device_and_admin_credentials(self):
         original_token = api.DEVICE_TOKEN
-        original_admin_token = api.ADMIN_TOKEN
+        original_username = api.ADMIN_USERNAME
+        original_password = api.ADMIN_PASSWORD
+        original_secret = api.ADMIN_SESSION_SECRET
         original_host = api.HOST
         try:
             api.HOST = "0.0.0.0"
-            api.ADMIN_TOKEN = "a" * 32
+            api.ADMIN_USERNAME = "secure-admin"
+            api.ADMIN_PASSWORD = "strong-admin-password"
+            api.ADMIN_SESSION_SECRET = "s" * 32
             for token in ("dev-token", "short-token"):
                 with self.subTest(token=token):
                     api.DEVICE_TOKEN = token
                     with self.assertRaises(ValueError):
                         api.validate_security_configuration()
 
-            api.DEVICE_TOKEN = "b" * 32
-            api.ADMIN_TOKEN = "dev-admin-token"
+            api.DEVICE_TOKEN = "d" * 32
+            api.ADMIN_USERNAME = "admin"
             with self.assertRaises(ValueError):
                 api.validate_security_configuration()
 
-            api.ADMIN_TOKEN = "b" * 32
+            api.ADMIN_USERNAME = "secure-admin"
+            api.ADMIN_PASSWORD = "short"
             with self.assertRaises(ValueError):
                 api.validate_security_configuration()
 
-            api.ADMIN_TOKEN = "a" * 32
+            api.ADMIN_PASSWORD = "strong-admin-password"
+            api.ADMIN_SESSION_SECRET = "short"
+            with self.assertRaises(ValueError):
+                api.validate_security_configuration()
+
+            api.ADMIN_SESSION_SECRET = "s" * 32
             api.validate_security_configuration()
             server = api.ThreadingHTTPServer(
                 ("0.0.0.0", 0), api.ApiHandler
@@ -423,12 +476,23 @@ class ApiHttpTests(unittest.TestCase):
                 connection.request("GET", "/api/v1/latest")
                 response = connection.getresponse()
                 response.read()
-                self.assertEqual(response.status, 401)
+                self.assertEqual(response.status, 200)
 
                 connection.request(
                     "GET",
-                    "/api/v1/latest",
-                    headers={"X-Admin-Token": "a" * 32},
+                    "/api/v1/admin/logs",
+                )
+                response = connection.getresponse()
+                response.read()
+                self.assertEqual(response.status, 401)
+
+                session_token, _ = api.create_admin_session_token(
+                    api.ADMIN_USERNAME
+                )
+                connection.request(
+                    "GET",
+                    "/api/v1/admin/logs",
+                    headers={"X-Admin-Session": session_token},
                 )
                 response = connection.getresponse()
                 response.read()
@@ -450,7 +514,7 @@ class ApiHttpTests(unittest.TestCase):
                     json.dumps({"panic": False, "sensor_contact": True}),
                     {
                         "Content-Type": "application/json",
-                        "X-Device-Token": "b" * 32,
+                        "X-Device-Token": "d" * 32,
                     },
                 )
                 response = connection.getresponse()
@@ -463,7 +527,9 @@ class ApiHttpTests(unittest.TestCase):
                 server_thread.join(timeout=2)
         finally:
             api.DEVICE_TOKEN = original_token
-            api.ADMIN_TOKEN = original_admin_token
+            api.ADMIN_USERNAME = original_username
+            api.ADMIN_PASSWORD = original_password
+            api.ADMIN_SESSION_SECRET = original_secret
             api.HOST = original_host
 
     def test_api_rejects_unapproved_bind_addresses(self):
@@ -554,9 +620,7 @@ class ApiHttpTests(unittest.TestCase):
         self.assertTrue(reading["fall_detected"])
         self.assertEqual(reading["status"], "queda_possivel")
 
-        self.connection.request(
-            "GET", "/api/v1/history", headers={"X-Admin-Token": "test-admin-token"}
-        )
+        self.connection.request("GET", "/api/v1/history")
         response = self.connection.getresponse()
         history = json.loads(response.read())
         self.assertEqual(response.status, 200)
@@ -596,9 +660,7 @@ class ApiHttpTests(unittest.TestCase):
         connection.commit()
         connection.close()
 
-        self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
-        )
+        self.connection.request("GET", "/api/v1/latest")
         response = self.connection.getresponse()
         latest = json.loads(response.read())
         self.assertEqual(response.status, 200)

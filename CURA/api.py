@@ -1,7 +1,12 @@
+import base64
+import hashlib
 import json
 import hmac
 import os
+import secrets
 import sqlite3
+import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,7 +18,18 @@ HOST = os.getenv("API_HOST", "127.0.0.1")
 PORT = int(os.getenv("API_PORT", os.getenv("PORT", "8000")))
 SITE_URL = "https://gustax1708-bot.github.io/tinkercad/pages/index.html"
 DEVICE_TOKEN = os.getenv("DEVICE_TOKEN", "dev-token")
-ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "dev-admin-token")
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "dev-admin-password-local-only")
+ADMIN_SESSION_SECRET = os.getenv(
+    "ADMIN_SESSION_SECRET",
+    "local-dev-session-secret-not-for-network-use",
+)
+ADMIN_SESSION_LIFETIME = 8 * 60 * 60
+LOGIN_ATTEMPT_WINDOW = 15 * 60
+LOGIN_ATTEMPT_LIMIT = 5
+LOGIN_ATTEMPT_TRACK_LIMIT = 10000
+LOGIN_ATTEMPTS = {}
+LOGIN_ATTEMPTS_LOCK = threading.Lock()
 API_CORS_ORIGIN = "http://localhost:8080"
 API_CORS_ORIGINS = frozenset(
     origin.strip()
@@ -96,10 +112,10 @@ def reading_columns(connection, is_postgres):
 def validate_security_configuration():
     if not DEVICE_TOKEN:
         raise ValueError("DEVICE_TOKEN nao pode ser vazio")
-    if not ADMIN_TOKEN:
-        raise ValueError("ADMIN_TOKEN nao pode ser vazio")
-    if hmac.compare_digest(DEVICE_TOKEN, ADMIN_TOKEN):
-        raise ValueError("ADMIN_TOKEN e DEVICE_TOKEN devem ser diferentes")
+    if not ADMIN_USERNAME or not ADMIN_PASSWORD or not ADMIN_SESSION_SECRET:
+        raise ValueError(
+            "ADMIN_USERNAME, ADMIN_PASSWORD e ADMIN_SESSION_SECRET sao obrigatorios"
+        )
     if HOST not in {"127.0.0.1", "0.0.0.0"}:
         raise ValueError("API_HOST deve ser 127.0.0.1 ou 0.0.0.0")
     if HOST == "0.0.0.0" and (
@@ -109,11 +125,102 @@ def validate_security_configuration():
             "Ao expor a API na rede, defina DEVICE_TOKEN com pelo menos 32 caracteres"
         )
     if HOST == "0.0.0.0" and (
-        ADMIN_TOKEN == "dev-admin-token" or len(ADMIN_TOKEN) < 32
+        ADMIN_USERNAME == "admin"
+        or ADMIN_PASSWORD == "dev-admin-password-local-only"
+        or len(ADMIN_PASSWORD) < 16
+        or ADMIN_SESSION_SECRET == "local-dev-session-secret-not-for-network-use"
+        or len(ADMIN_SESSION_SECRET) < 32
     ):
         raise ValueError(
-            "Ao expor a API na rede, defina ADMIN_TOKEN com pelo menos 32 caracteres"
+            "Ao expor a API, configure credenciais administrativas e "
+            "ADMIN_SESSION_SECRET forte"
         )
+
+
+def create_admin_session_token(username):
+    expires_at = int(time.time()) + ADMIN_SESSION_LIFETIME
+    payload = json.dumps(
+        {
+            "sub": username,
+            "exp": expires_at,
+            "nonce": secrets.token_urlsafe(12),
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+    encoded_payload = base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii")
+    signature = hmac.new(
+        ADMIN_SESSION_SECRET.encode("utf-8"),
+        encoded_payload.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    encoded_signature = base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
+    return f"{encoded_payload}.{encoded_signature}", expires_at
+
+
+def admin_session_is_valid(token):
+    if not token or len(token) > 2048:
+        return False
+    try:
+        encoded_payload, supplied_signature = token.split(".", 1)
+        expected_signature = hmac.new(
+            ADMIN_SESSION_SECRET.encode("utf-8"),
+            encoded_payload.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        expected_signature = (
+            base64.urlsafe_b64encode(expected_signature).rstrip(b"=").decode("ascii")
+        )
+        if not hmac.compare_digest(supplied_signature, expected_signature):
+            return False
+        payload_bytes = base64.urlsafe_b64decode(
+            encoded_payload + "=" * (-len(encoded_payload) % 4)
+        )
+        payload = json.loads(payload_bytes)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    username = payload.get("sub")
+    expires_at = payload.get("exp")
+    return (
+        isinstance(username, str)
+        and hmac.compare_digest(
+            username.encode("utf-8"), ADMIN_USERNAME.encode("utf-8")
+        )
+        and isinstance(expires_at, int)
+        and expires_at > int(time.time())
+    )
+
+
+def login_attempt_is_allowed(remote_address):
+    now = time.monotonic()
+    with LOGIN_ATTEMPTS_LOCK:
+        for address, attempts in tuple(LOGIN_ATTEMPTS.items()):
+            recent_attempts = [
+                attempt
+                for attempt in attempts
+                if now - attempt < LOGIN_ATTEMPT_WINDOW
+            ]
+            if recent_attempts:
+                LOGIN_ATTEMPTS[address] = recent_attempts
+            else:
+                LOGIN_ATTEMPTS.pop(address, None)
+
+        if (
+            remote_address not in LOGIN_ATTEMPTS
+            and len(LOGIN_ATTEMPTS) >= LOGIN_ATTEMPT_TRACK_LIMIT
+        ):
+            return False
+        attempts = LOGIN_ATTEMPTS.setdefault(remote_address, [])
+        if len(attempts) >= LOGIN_ATTEMPT_LIMIT:
+            return False
+        attempts.append(now)
+        return True
+
+
+def clear_login_attempts(remote_address):
+    with LOGIN_ATTEMPTS_LOCK:
+        LOGIN_ATTEMPTS.pop(remote_address, None)
 
 
 @contextmanager
@@ -162,12 +269,28 @@ def database_session():
                 )"""
             )
             connection.execute(
+                f"""CREATE TABLE IF NOT EXISTS admin_logs (
+                    id {reading_id_definition},
+                    created_at TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    remote_address TEXT NOT NULL,
+                    status_code INTEGER NOT NULL,
+                    details TEXT NOT NULL
+                )"""
+            )
+            connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_alerts_open "
                 "ON alerts(resolved_at, id DESC)"
             )
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_reading_type "
                 "ON alerts(reading_id, alert_type)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_admin_logs_created "
+                "ON admin_logs(id DESC)"
             )
             columns = reading_columns(connection, is_postgres)
             new_columns = {
@@ -294,15 +417,34 @@ class ApiHandler(BaseHTTPRequestHandler):
         supplied_token = self.headers.get("X-Device-Token", "")
         return hmac.compare_digest(supplied_token, DEVICE_TOKEN)
 
-    def admin_token_is_valid(self):
-        supplied_token = self.headers.get("X-Admin-Token", "")
-        return hmac.compare_digest(supplied_token, ADMIN_TOKEN)
+    def admin_session_is_valid(self):
+        return admin_session_is_valid(self.headers.get("X-Admin-Session", ""))
+
+    def record_admin_log(self, event_type, status_code, username="", details=""):
+        with database_session() as connection:
+            connection.execute(
+                """INSERT INTO admin_logs (
+                    created_at, event_type, username, path, remote_address,
+                    status_code, details
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    event_type,
+                    username[:128],
+                    urlparse(self.path).path[:256],
+                    str(self.client_address[0])[:64],
+                    status_code,
+                    details[:500],
+                ),
+            )
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
         super().end_headers()
 
     def send_cors_headers(self):
@@ -312,6 +454,9 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.send_header("Vary", "Origin")
 
     def send_json(self, status, payload):
+        if status >= 400 and isinstance(payload, dict):
+            details = payload.get("error", "")
+            self.audit_details = details if isinstance(details, str) else ""
         body = json.dumps(payload, ensure_ascii=True).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -319,7 +464,7 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.send_cors_headers()
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Content-Type, X-Device-Token, X-Admin-Token",
+            "Content-Type, X-Device-Token, X-Admin-Session",
         )
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -331,7 +476,7 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Content-Type, X-Device-Token, X-Admin-Token",
+            "Content-Type, X-Device-Token, X-Admin-Session",
         )
         self.end_headers()
 
@@ -344,11 +489,21 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if path == "/api/v1/admin/logs":
+            if not self.admin_session_is_valid():
+                self.send_json(401, {"error": "sessao administrativa invalida"})
+                return
+            with database_session() as connection:
+                rows = connection.execute(
+                    """SELECT id, created_at, event_type, username, path,
+                              remote_address, status_code, details
+                       FROM admin_logs ORDER BY id DESC LIMIT 200"""
+                ).fetchall()
+            self.send_json(200, {"logs": [dict(row) for row in rows]})
+            return
+
         if path not in ("/api/v1/latest", "/api/v1/history", "/api/v1/health"):
             self.send_json(404, {"error": "nao encontrado"})
-            return
-        if path != "/api/v1/health" and not self.admin_token_is_valid():
-            self.send_json(401, {"error": "token de administrador invalido"})
             return
         with database_session() as connection:
             if path.endswith("health"):
@@ -400,6 +555,9 @@ class ApiHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/v1/admin/login":
+            self.handle_admin_login()
+            return
         if path.startswith("/api/v1/alerts/"):
             self.handle_alert_action(path)
             return
@@ -480,9 +638,54 @@ class ApiHandler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as error:
             self.send_json(400, {"error": str(error)})
 
+    def handle_admin_login(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 1 <= length <= 2048:
+                raise ValueError("corpo de login invalido")
+            payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict):
+                raise ValueError("corpo de login invalido")
+            username = payload.get("username")
+            password = payload.get("password")
+            if (
+                not isinstance(username, str)
+                or not isinstance(password, str)
+                or not 1 <= len(username) <= 128
+                or not 1 <= len(password) <= 1024
+            ):
+                raise ValueError("credenciais invalidas")
+        except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as error:
+            self.audit_username = ""
+            self.send_json(400, {"error": str(error)})
+            return
+
+        self.audit_username = username
+        remote_address = str(self.client_address[0])
+        if not login_attempt_is_allowed(remote_address):
+            self.send_json(429, {"error": "muitas tentativas; tente novamente mais tarde"})
+            return
+
+        valid_username = hmac.compare_digest(
+            username.encode("utf-8"), ADMIN_USERNAME.encode("utf-8")
+        )
+        valid_password = hmac.compare_digest(
+            password.encode("utf-8"), ADMIN_PASSWORD.encode("utf-8")
+        )
+        if not (valid_username and valid_password):
+            self.send_json(401, {"error": "usuario ou senha invalidos"})
+            return
+
+        clear_login_attempts(remote_address)
+        session_token, expires_at = create_admin_session_token(ADMIN_USERNAME)
+        self.send_json(
+            200,
+            {"session_token": session_token, "expires_at": expires_at},
+        )
+
     def handle_alert_action(self, path):
-        if not self.admin_token_is_valid():
-            self.send_json(401, {"error": "token de administrador invalido"})
+        if not self.admin_session_is_valid():
+            self.send_json(401, {"error": "sessao administrativa invalida"})
             return
 
         parts = path.split("/")
@@ -525,6 +728,34 @@ class ApiHandler(BaseHTTPRequestHandler):
             else "active"
         )
         self.send_json(200, {"alert": alert_data, "updated": cursor.rowcount == 1})
+
+    def log_request(self, code="-", size="-"):
+        super().log_request(code, size)
+        try:
+            status_code = int(code)
+        except (TypeError, ValueError):
+            return
+
+        path = urlparse(self.path).path
+        if path == "/api/v1/admin/login":
+            event_type = (
+                "admin_login_success"
+                if status_code < 400
+                else "admin_login_failure"
+            )
+        elif path.startswith("/api/v1/admin/") and status_code == 401:
+            event_type = "admin_access_denied"
+        elif status_code >= 400 and path.startswith("/api/v1/"):
+            event_type = "api_error"
+        else:
+            return
+
+        self.record_admin_log(
+            event_type,
+            status_code,
+            getattr(self, "audit_username", ""),
+            getattr(self, "audit_details", ""),
+        )
 
     def log_message(self, format_string, *args):
         request_line = args[0] if args and isinstance(args[0], str) else ""

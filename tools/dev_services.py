@@ -19,7 +19,6 @@ API_URL = f"{API_BASE_URL}/api/v1/latest"
 API_HEALTH_URL = f"{API_BASE_URL}/api/v1/health"
 API_HISTORY_URL = f"{API_BASE_URL}/api/v1/history"
 SITE_URL = f"http://127.0.0.1:{SITE_PORT}/"
-ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "dev-admin-token")
 RENDER_API_URL = "https://cura-plus-api.onrender.com/api/v1/readings"
 WOKWI_PROXY_TOKEN = "dev-token"
 
@@ -64,12 +63,12 @@ def api_is_running():
         (
             API_URL,
             {"reading", "latest_panic", "active_alerts"},
-            {"X-Admin-Token": ADMIN_TOKEN},
+            {},
         ),
         (
             API_HISTORY_URL,
             {"readings"},
-            {"X-Admin-Token": ADMIN_TOKEN},
+            {},
         ),
     ):
         status, body = get_response(url, headers=headers)
@@ -97,6 +96,9 @@ def site_is_running():
     for path in (
         "docs/pages/index.html",
         "docs/pages/docs.html",
+        "docs/admin/index.html",
+        "docs/assets/css/admin.css",
+        "docs/assets/js/admin.js",
         "docs/assets/js/api.js",
         "docs/assets/css/home.css",
     ):
@@ -122,9 +124,17 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
 
     def translate_path(self, path):
         request_path = urlsplit(path).path
-        if request_path.startswith("/docs/"):
+        if request_path in ("/admin", "/admin/"):
+            request_path = "/admin/index.html"
+        elif request_path.startswith("/admin/"):
+            request_path = request_path[1:]
+        elif request_path.startswith("/docs/"):
             request_path = request_path[len("/docs"):]
-        else:
+        elif not (
+            request_path.startswith("/assets/")
+            or request_path.startswith("/pages/")
+            or request_path == "/favicon.svg"
+        ):
             request_path = "/__not_found__"
         return super().translate_path(request_path)
 
@@ -132,7 +142,9 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
         super().end_headers()
 
     def do_GET(self):
@@ -141,8 +153,22 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
             "/api/v1/health",
             "/api/v1/latest",
             "/api/v1/history",
+            "/api/v1/admin/logs",
         ):
             self.proxy_api_request("GET")
+            return
+        if (
+            request_path in ("/admin", "/admin/")
+            or request_path.startswith("/admin/")
+        ):
+            super().do_GET()
+            return
+        if (
+            request_path.startswith("/assets/")
+            or request_path.startswith("/pages/")
+            or request_path == "/favicon.svg"
+        ):
+            super().do_GET()
             return
         if request_path in ("/", "/index.html"):
             self.send_response(302)
@@ -160,6 +186,9 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
         if request_path == "/api/v1/readings":
             self.proxy_render_reading()
             return
+        if request_path == "/api/v1/admin/login":
+            self.proxy_api_request("POST")
+            return
         if not request_path.startswith("/api/v1/alerts/"):
             self.send_error(404, "Not found")
             return
@@ -167,13 +196,24 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
 
     def proxy_api_request(self, method):
         headers = {}
-        admin_token = self.headers.get("X-Admin-Token")
-        if admin_token:
-            headers["X-Admin-Token"] = admin_token
+        admin_session = self.headers.get("X-Admin-Session")
+        if admin_session:
+            headers["X-Admin-Session"] = admin_session
         data = None
         if method == "POST":
-            headers["Content-Length"] = "0"
-            data = b""
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self.send_error(400, "Invalid content length")
+                return
+            if not 0 <= length <= 2048:
+                self.send_error(413, "Request body too large")
+                return
+            data = self.rfile.read(length)
+            headers["Content-Length"] = str(length)
+            content_type = self.headers.get("Content-Type")
+            if content_type:
+                headers["Content-Type"] = content_type
         status, body = get_response(
             f"{API_BASE_URL}{self.path}",
             headers=headers,

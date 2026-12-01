@@ -27,20 +27,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (health.status !== "ok" || health.database !== "ok") {
           throw new Error("API ou banco indisponível");
         }
-        const headers = window.CUIDA_ADMIN_HEADERS();
-        if (!headers) {
-          showToast("Informe a chave de administrador para consultar a telemetria.");
-          return;
-        }
         const response = await fetch(
           `${baseUrl}/api/v1/latest`,
-          { cache: "no-store", headers },
+          { cache: "no-store" },
         );
-        if (response.status === 401) {
-          window.CUIDA_ADMIN_TOKEN_REJECTED();
-          showToast("Chave de administrador inválida. Recarregue para tentar novamente.");
-          return;
-        }
         if (!response.ok) throw new Error("API indisponível");
         const { reading } = await response.json();
         if (!reading) {

@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /404.html
+Disallow: /admin/
 
 Sitemap: https://gustax1708-bot.github.io/tinkercad/sitemap.xml

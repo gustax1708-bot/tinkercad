@@ -58,7 +58,7 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(response.status, 302)
         self.assertEqual(response.getheader("Location"), "/docs/pages/index.html")
 
-    def test_alert_actions_are_proxied_to_the_api(self):
+    def test_alert_actions_forward_admin_session_to_the_api(self):
         response_body = json.dumps({"alert": {"id": 4, "status": "acknowledged"}})
         with patch.object(
             dev_services,
@@ -68,7 +68,7 @@ class LocalServerTests(unittest.TestCase):
             self.connection.request(
                 "POST",
                 "/api/v1/alerts/4/acknowledge",
-                headers={"X-Admin-Token": "browser-admin-token"},
+                headers={"X-Admin-Session": "browser-admin-session"},
             )
             response = self.connection.getresponse()
             body = json.loads(response.read())
@@ -83,7 +83,7 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(kwargs["method"], "POST")
         self.assertEqual(kwargs["data"], b"")
         self.assertEqual(
-            kwargs["headers"]["X-Admin-Token"], "browser-admin-token"
+            kwargs["headers"]["X-Admin-Session"], "browser-admin-session"
         )
 
     def test_api_health_is_proxied_without_exposing_device_token_to_frontend(self):
@@ -105,8 +105,8 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(kwargs["method"], "GET")
         self.assertNotIn("X-Device-Token", kwargs["headers"])
 
-    def test_admin_token_is_forwarded_for_dashboard_reads(self):
-        response_body = json.dumps({"reading": None}).encode("utf-8")
+    def test_admin_session_is_forwarded_for_log_reads(self):
+        response_body = json.dumps({"logs": []}).encode("utf-8")
         with patch.object(
             dev_services,
             "get_response",
@@ -114,8 +114,8 @@ class LocalServerTests(unittest.TestCase):
         ) as proxy_request:
             self.connection.request(
                 "GET",
-                "/api/v1/latest",
-                headers={"X-Admin-Token": "browser-admin-token"},
+                "/api/v1/admin/logs",
+                headers={"X-Admin-Session": "browser-admin-session"},
             )
             response = self.connection.getresponse()
             response.read()
@@ -123,9 +123,56 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         _, kwargs = proxy_request.call_args
         self.assertEqual(
-            kwargs["headers"]["X-Admin-Token"], "browser-admin-token"
+            kwargs["headers"]["X-Admin-Session"], "browser-admin-session"
         )
         self.assertNotIn("X-Device-Token", kwargs["headers"])
+
+    def test_admin_login_request_is_forwarded_to_the_api(self):
+        payload = json.dumps(
+            {"username": "operator", "password": "private-password"}
+        ).encode("utf-8")
+        response_body = json.dumps({"session_token": "signed-session"}).encode("utf-8")
+        with patch.object(
+            dev_services,
+            "get_response",
+            return_value=(200, response_body),
+        ) as proxy_request:
+            self.connection.request(
+                "POST",
+                "/api/v1/admin/login",
+                payload,
+                {"Content-Type": "application/json"},
+            )
+            response = self.connection.getresponse()
+            result = json.loads(response.read())
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(result["session_token"], "signed-session")
+        _, kwargs = proxy_request.call_args
+        self.assertEqual(kwargs["method"], "POST")
+        self.assertEqual(kwargs["data"], payload)
+        self.assertEqual(kwargs["headers"]["Content-Type"], "application/json")
+        self.assertNotIn("X-Admin-Session", kwargs["headers"])
+
+    def test_admin_page_and_relative_assets_are_served(self):
+        for path in ("/admin", "/admin/"):
+            self.connection.request("GET", path)
+            response = self.connection.getresponse()
+            body = response.read()
+            self.assertEqual(response.status, 200)
+            self.assertIn(b'name="robots" content="noindex, nofollow"', body)
+
+        for path in (
+            "/assets/css/admin.css",
+            "/assets/js/admin.js",
+            "/favicon.svg",
+            "/pages/index.html",
+        ):
+            with self.subTest(path=path):
+                self.connection.request("GET", path)
+                response = self.connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertTrue(response.read())
 
     def test_wokwi_readings_are_forwarded_to_render_with_local_secret(self):
         payload = json.dumps({"heart_rate_bpm": 72}).encode("utf-8")

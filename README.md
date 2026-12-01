@@ -114,7 +114,7 @@ O launcher inicia ou reutiliza o dashboard e a API naquele computador:
 O dashboard usa HTTP local e encaminha `/api/v1/health`, `/api/v1/latest`, `/api/v1/history` e as ações de alerta para a API.
 O banco SQLite fica em `CURA/readings.sqlite3` e mantém as leituras e alertas entre reinicializações do serviço nesse computador. Para iniciar sem conflito caso as portas padrão já estejam em uso, configure portas alternativas antes de executar:
 
-No modo local restrito a `127.0.0.1`, use `dev-admin-token` quando o painel solicitar a chave administrativa. Na implantação do Render, consulte `ADMIN_TOKEN` em **Environment** e informe-o no painel; não o inclua no código publicado.
+No modo local restrito a `127.0.0.1`, abra `http://localhost:8080/admin/` e use o login local padrão (`admin` / `dev-admin-password-local-only`). Na implantação do Render, configure `ADMIN_USERNAME` e `ADMIN_PASSWORD` em **Environment** e entre em `https://gustax1708-bot.github.io/tinkercad/admin/`. Nunca inclua credenciais no código publicado.
 
 ```powershell
 $env:SITE_PORT = "18080"
@@ -138,11 +138,11 @@ Passo a passo:
 
 1. No Neon, crie um projeto PostgreSQL no plano gratuito e copie a connection string com SSL. Mantenha-a privada.
 2. Envie as alterações do repositório para o GitHub.
-3. No Render, escolha **New → Blueprint**, conecte este repositório e confirme o serviço `cuida-plus-api` no plano **Free**. Quando solicitado, configure `DATABASE_URL` com a connection string do Neon. O Blueprint gera `DEVICE_TOKEN` e `ADMIN_TOKEN` privados automaticamente; consulte `ADMIN_TOKEN` em **Environment** para acessar o painel.
+3. No Render, escolha **New → Blueprint**, conecte este repositório e confirme o serviço `cuida-plus-api` no plano **Free**. Quando solicitado, configure `DATABASE_URL` com a connection string do Neon e defina `ADMIN_USERNAME` e `ADMIN_PASSWORD` como variáveis privadas. O Blueprint gera `DEVICE_TOKEN` e `ADMIN_SESSION_SECRET`; mantenha os valores privados.
 4. Depois do deploy, abra `https://cura-plus-api.onrender.com/api/v1/health`. O esperado é `{"status":"ok","database":"ok"}`. Caso o Render atribua outro endereço, atualize a URL padrão em `docs/assets/js/api.js` para esse endereço e envie a alteração para o GitHub.
 5. Aguarde o workflow do GitHub Pages terminar e abra o painel publicado.
 
-No plano gratuito, a API do Render pode suspender após inatividade e demorar para responder quando iniciar novamente. Os serviços gratuitos têm limites de uso que podem mudar; confira os planos e limites atuais do [Render](https://render.com/docs/free) e do [Neon](https://neon.com/pricing). `GET /api/v1/latest`, `GET /api/v1/history` e as ações de alerta exigem `X-Admin-Token`, validado no servidor; o painel pede o `ADMIN_TOKEN` e o mantém somente na sessão do navegador. É uma chave administrativa compartilhada, não uma conta individual; o login demonstrativo não autentica usuários. A rota de saúde permanece pública para monitoramento. O `DEVICE_TOKEN` é exclusivo para gravações da pulseira. O perfil, preferências e medicamentos são armazenados no navegador de cada dispositivo e não são sincronizados entre máquinas.
+No plano gratuito, a API do Render pode suspender após inatividade e demorar para responder quando iniciar novamente. Os serviços gratuitos têm limites de uso que podem mudar; confira os planos e limites atuais do [Render](https://render.com/docs/free) e do [Neon](https://neon.com/pricing). `GET /api/v1/latest` e `GET /api/v1/history` permanecem públicos para que o site continue exibindo a telemetria. O login de `/admin/` usa a conta configurada no servidor; logs e ações de alerta exigem uma sessão assinada, com validade de oito horas. A tela administrativa não aparece na navegação do site e solicita aos robôs que não a indexem; o endereço não substitui autenticação. Tentativas de login e erros da API são registrados no banco. O limite de tentativas é mantido em memória pelo processo e reinicia junto com a API. A rota de saúde permanece pública para monitoramento, e o `DEVICE_TOKEN` é exclusivo para gravações da pulseira. O perfil, preferências e medicamentos são armazenados no navegador de cada dispositivo e não são sincronizados entre máquinas.
 
 Para conectar uma placa física, copie `DEVICE_TOKEN` da área **Environment** do Render para `DEVICE_API_TOKEN` em `CURA/include/secrets.h` e configure `DEVICE_API_URL` com `https://<endereco-do-servico>/api/v1/readings`. O relay lê o token desse arquivo local e nunca o inclui no firmware.
 
@@ -154,15 +154,19 @@ $bytes = New-Object byte[] 32
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $token = [BitConverter]::ToString($bytes).Replace("-", "").ToLowerInvariant()
 $token
-$adminBytes = New-Object byte[] 32
-[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($adminBytes)
-$adminToken = [BitConverter]::ToString($adminBytes).Replace("-", "").ToLowerInvariant()
-$adminToken
+$adminPasswordBytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($adminPasswordBytes)
+$adminPassword = [Convert]::ToBase64String($adminPasswordBytes)
+$adminSessionBytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($adminSessionBytes)
+$adminSessionSecret = [BitConverter]::ToString($adminSessionBytes).Replace("-", "").ToLowerInvariant()
 
-# DEVICE_TOKEN é usado pelo firmware; ADMIN_TOKEN é informado ao painel.
+# DEVICE_TOKEN é usado pelo firmware; os dados administrativos ficam no servidor.
 $env:API_HOST = "0.0.0.0"
 $env:DEVICE_TOKEN = $token
-$env:ADMIN_TOKEN = $adminToken
+$env:ADMIN_USERNAME = "operador"
+$env:ADMIN_PASSWORD = $adminPassword
+$env:ADMIN_SESSION_SECRET = $adminSessionSecret
 py -3 tools/dev_services.py
 ```
 
@@ -172,7 +176,7 @@ Por padrão, o Wokwi usa o perfil Render: ele envia telemetria sintética ao rel
 
 Para enviar dados à API local em vez do Render, selecione `CURA/wokwi.local.toml`, compile com `pio run -e wokwi` e use o gateway para alcançar a porta `8000`. Configure o mesmo token aleatório em `DEVICE_API_TOKEN` no `secrets.h` e na variável `DEVICE_TOKEN` da API local. Se usar uma porta diferente, ajuste `WOKWI_API_URL` para `http://host.wokwi.internal:<porta>/api/v1/readings`. Redes escolares podem bloquear conexões locais ou o gateway; nesse caso, a política de rede precisa permitir o tráfego.
 
-O servidor local do dashboard continua restrito ao próprio computador em `127.0.0.1:8080`. Ao aceitar conexões da rede, a API exige `DEVICE_TOKEN` e `ADMIN_TOKEN` distintos, ambos com pelo menos 32 caracteres. `GET /api/v1/latest`, `GET /api/v1/history` e ações de alerta exigem o token administrativo; gravações da pulseira exigem o token do dispositivo. O servidor local entrega os arquivos estáticos de `docs/` e encaminha ao backend o token administrativo digitado no painel. O CORS aceita apenas `http://localhost:8080` e a origem do GitHub Pages.
+O servidor local do dashboard continua restrito ao próprio computador em `127.0.0.1:8080`. Ao aceitar conexões da rede, a API exige um `DEVICE_TOKEN` com pelo menos 32 caracteres, um usuário administrativo diferente de `admin`, uma senha administrativa com pelo menos 16 caracteres e um `ADMIN_SESSION_SECRET` com pelo menos 32 caracteres. `GET /api/v1/latest` e `GET /api/v1/history` permanecem públicos; logs e ações de alerta exigem uma sessão obtida em `/admin/`. Gravações da pulseira exigem o token do dispositivo. O servidor local encaminha a sessão ao backend sem armazenar a senha. O CORS aceita apenas `http://localhost:8080` e a origem do GitHub Pages.
 
 ## Configurar o firmware
 
@@ -269,7 +273,7 @@ python3 -m unittest discover -s test -v
 
 Os testes de API executam cenários simulados reproduzíveis de leitura normal, falta de contato, queda com sinal repetido, pânico, reconhecimento e resolução de alertas. Eles usam um banco temporário e não alteram `CURA/readings.sqlite3`. Para o cenário interativo do MPU6050 no simulador, use `CURA/fall_detection.scenario.yaml`.
 
-A API oferece `POST /api/v1/readings`, `GET /api/v1/latest`, `GET /api/v1/history` e `GET /api/v1/health`. Leituras, histórico e ações de alerta exigem `X-Admin-Token`; `POST /api/v1/readings` exige `X-Device-Token`. A rota de saúde é pública. O proxy do dashboard encaminha o token administrativo à API sem armazená-lo no servidor.
+A API oferece `POST /api/v1/readings`, `GET /api/v1/latest`, `GET /api/v1/history` e `GET /api/v1/health`. Leituras e histórico são públicos; ações de alerta e `GET /api/v1/admin/logs` exigem `X-Admin-Session`, obtido em `POST /api/v1/admin/login`. `POST /api/v1/readings` exige `X-Device-Token`. A rota de saúde é pública. O proxy local encaminha a sessão administrativa sem armazenar a senha.
 
 No serviço integrado, confira a disponibilidade da API, do banco e dos arquivos do dashboard com:
 

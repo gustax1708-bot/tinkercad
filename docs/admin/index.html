@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Administração | CUIDA+</title>
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/css/fonts.css" />
+    <link rel="stylesheet" href="../assets/css/admin.css" />
+    <script src="../assets/js/admin.js?v=1" defer></script>
+  </head>
+  <body>
+    <main class="admin-shell">
+      <a class="back-link" href="../pages/index.html">Voltar ao CUIDA+</a>
+      <header class="admin-heading">
+        <p class="eyebrow">ÁREA RESTRITA</p>
+        <h1>Administração</h1>
+        <p>Entre para consultar tentativas de acesso e erros registrados pela API.</p>
+      </header>
+
+      <section id="loginPanel" class="admin-card">
+        <h2>Login administrativo</h2>
+        <form id="loginForm">
+          <label for="username">Usuário</label>
+          <input
+            id="username"
+            name="username"
+            autocomplete="username"
+            required
+            maxlength="128"
+          />
+          <label for="password">Senha</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+            maxlength="1024"
+          />
+          <button type="submit">Entrar</button>
+        </form>
+        <p id="loginMessage" class="status-message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="logsPanel" class="admin-card" hidden>
+        <div class="logs-heading">
+          <div>
+            <h2>Logs de acesso e erros</h2>
+            <p id="logsMessage" class="status-message" role="status" aria-live="polite"></p>
+          </div>
+          <div class="logs-actions">
+            <button id="refreshLogs" class="secondary-button" type="button">Atualizar</button>
+            <button id="logout" class="secondary-button" type="button">Sair</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Data/hora</th>
+                <th>Evento</th>
+                <th>Usuário</th>
+                <th>Rota</th>
+                <th>Origem</th>
+                <th>HTTP</th>
+                <th>Detalhe</th>
+              </tr>
+            </thead>
+            <tbody id="logRows"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

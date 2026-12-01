@@ -73,7 +73,10 @@
       const meta = document.createElement("p");
       meta.textContent = `${alert.status === "acknowledged" ? "Reconhecido" : "Ativo"} · ${alert.device_id} · ${formatTime(alert.created_at)}`;
       details.append(title, meta);
-      if (window.CUIDA_API_READ_ONLY) {
+      const sessionHeaders =
+        window.CUIDA_ADMIN_SESSION_HEADERS &&
+        window.CUIDA_ADMIN_SESSION_HEADERS();
+      if (window.CUIDA_API_READ_ONLY || !sessionHeaders) {
         item.append(details);
       } else {
         const actions = document.createElement("div");
@@ -557,17 +560,17 @@
   };
 
   const submitAlertAction = async (alertId, action) => {
-    const headers = window.CUIDA_ADMIN_HEADERS();
+    const headers = window.CUIDA_ADMIN_SESSION_HEADERS();
     if (!headers) {
-      throw new Error("Informe a chave de administrador para alterar alertas.");
+      throw new Error("Acesse /admin e entre como administrador para alterar alertas.");
     }
     const response = await fetchWithTimeout(
       `${apiBaseUrl}/api/v1/alerts/${encodeURIComponent(alertId)}/${action}`,
       { method: "POST", headers },
     );
     if (response.status === 401) {
-      window.CUIDA_ADMIN_TOKEN_REJECTED();
-      throw new Error("Chave de administrador inválida. Recarregue para tentar novamente.");
+      window.CUIDA_ADMIN_SESSION_REJECTED();
+      throw new Error("Sessão administrativa expirada. Entre novamente em /admin.");
     }
     if (!response.ok) throw new Error("Não foi possível atualizar o alerta.");
   };
@@ -598,24 +601,10 @@
     if (refreshInProgress) return;
     refreshInProgress = true;
     try {
-      const headers = window.CUIDA_ADMIN_HEADERS();
-      if (!headers) {
-        updateReading(null, null, []);
-        setText("[data-reading-status]", "Acesso de administrador necessário");
-        setText("[data-api-connection]", "Informe a chave de administrador");
-        return;
-      }
       try {
         const latestResponse = await fetchWithTimeout(
           `${apiBaseUrl}/api/v1/latest`,
-          { headers },
         );
-        if (latestResponse.status === 401) {
-          window.CUIDA_ADMIN_TOKEN_REJECTED();
-          setText("[data-reading-status]", "Chave de administrador inválida");
-          setText("[data-api-connection]", "Recarregue para tentar novamente");
-          return;
-        }
         if (!latestResponse.ok) throw new Error("API indisponivel");
         const latest = await latestResponse.json();
         const activeAlerts = Array.isArray(latest.active_alerts)
@@ -639,13 +628,7 @@
       try {
         const historyResponse = await fetchWithTimeout(
           `${apiBaseUrl}/api/v1/history`,
-          { headers },
         );
-        if (historyResponse.status === 401) {
-          window.CUIDA_ADMIN_TOKEN_REJECTED();
-          setText("[data-reading-count]", "Chave de administrador inválida");
-          return;
-        }
         if (!historyResponse.ok) throw new Error("Historico indisponivel");
         const history = await historyResponse.json();
         updateHistory(history.readings || []);
