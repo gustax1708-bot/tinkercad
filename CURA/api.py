@@ -1,12 +1,17 @@
 import base64
+import binascii
+import getpass
 import hashlib
-import json
 import hmac
+import json
+import logging
 import os
 import secrets
 import sqlite3
+import sys
 import threading
 import time
+import traceback
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,7 +29,9 @@ def environment_setting(primary_name, alias_name, default):
 
 
 ADMIN_USERNAME = environment_setting("ADMIN_USERNAME", "ADMIN_USER", "admin")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "dev-admin-password-local-only")
+PBKDF2_ITERATIONS = 600_000
+PBKDF2_MAX_ITERATIONS = 2_000_000
+ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH", "")
 ADMIN_SESSION_SECRET = environment_setting(
     "ADMIN_SESSION_SECRET",
     "ADMIN_TOKEN",
@@ -32,6 +39,7 @@ ADMIN_SESSION_SECRET = environment_setting(
 )
 ADMIN_SESSION_LIFETIME = 8 * 60 * 60
 ADMIN_LOGIN_MAX_BODY_BYTES = 64 * 1024
+ADMIN_LOG_DETAIL_MAX_LENGTH = 4000
 LOGIN_ATTEMPT_WINDOW = 15 * 60
 LOGIN_ATTEMPT_LIMIT = 5
 LOGIN_ATTEMPT_TRACK_LIMIT = 10000
@@ -48,6 +56,7 @@ API_CORS_ORIGINS = frozenset(
 )
 DATABASE = Path(os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parent / "readings.sqlite3")))
 DATABASE_URL = os.getenv("DATABASE_URL")
+LOGGER = logging.getLogger(__name__)
 
 
 class PostgresCursor:
@@ -119,10 +128,22 @@ def reading_columns(connection, is_postgres):
 def validate_security_configuration():
     if not DEVICE_TOKEN:
         raise ValueError("DEVICE_TOKEN nao pode ser vazio")
-    if not ADMIN_USERNAME or not ADMIN_PASSWORD or not ADMIN_SESSION_SECRET:
+    if os.getenv("ADMIN_PASSWORD"):
         raise ValueError(
-            "ADMIN_USERNAME, ADMIN_PASSWORD e ADMIN_SESSION_SECRET sao obrigatorios"
+            "Remova ADMIN_PASSWORD em texto puro e configure ADMIN_PASSWORD_HASH"
         )
+    if not ADMIN_USERNAME or not ADMIN_PASSWORD_HASH or not ADMIN_SESSION_SECRET:
+        raise ValueError(
+            "ADMIN_USERNAME, ADMIN_PASSWORD_HASH e ADMIN_SESSION_SECRET "
+            "sao obrigatorios"
+        )
+    try:
+        parse_admin_password_hash(ADMIN_PASSWORD_HASH)
+    except ValueError:
+        raise ValueError(
+            "ADMIN_PASSWORD_HASH invalido; gere um hash com api.py "
+            "--hash-admin-password"
+        ) from None
     if HOST not in {"127.0.0.1", "0.0.0.0"}:
         raise ValueError("API_HOST deve ser 127.0.0.1 ou 0.0.0.0")
     if HOST == "0.0.0.0" and (
@@ -132,14 +153,81 @@ def validate_security_configuration():
             "Ao expor a API na rede, defina DEVICE_TOKEN com pelo menos 32 caracteres"
         )
     if HOST == "0.0.0.0" and (
-        ADMIN_PASSWORD == "dev-admin-password-local-only"
-        or ADMIN_SESSION_SECRET == "local-dev-session-secret-not-for-network-use"
+        ADMIN_SESSION_SECRET == "local-dev-session-secret-not-for-network-use"
         or len(ADMIN_SESSION_SECRET) < 32
     ):
         raise ValueError(
-            "Ao expor a API, configure uma senha administrativa e "
-            "ADMIN_SESSION_SECRET (ou ADMIN_TOKEN) com ao menos 32 caracteres"
+            "Ao expor a API, configure ADMIN_SESSION_SECRET (ou ADMIN_TOKEN) "
+            "com ao menos 32 caracteres"
         )
+
+
+def parse_admin_password_hash(encoded_hash):
+    if not isinstance(encoded_hash, str) or len(encoded_hash) > 256:
+        raise ValueError("hash administrativo invalido")
+    try:
+        algorithm, iteration_text, salt_text, digest_text = encoded_hash.split("$")
+        iterations = int(iteration_text)
+        salt = base64.b64decode(
+            salt_text.encode("ascii"),
+            altchars=b"-_",
+            validate=True,
+        )
+        expected_digest = base64.b64decode(
+            digest_text.encode("ascii"),
+            altchars=b"-_",
+            validate=True,
+        )
+    except (ValueError, TypeError, UnicodeEncodeError, binascii.Error):
+        raise ValueError("hash administrativo invalido") from None
+    if (
+        algorithm != "pbkdf2_sha256"
+        or str(iterations) != iteration_text
+        or not PBKDF2_ITERATIONS <= iterations <= PBKDF2_MAX_ITERATIONS
+        or len(salt) != 16
+        or len(expected_digest) != 32
+    ):
+        raise ValueError("hash administrativo invalido")
+    return iterations, salt, expected_digest
+
+
+def hash_admin_password(password):
+    if not isinstance(password, str) or not password:
+        raise ValueError("a senha nao pode ser vazia")
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt,
+        PBKDF2_ITERATIONS,
+        dklen=32,
+    )
+    return "$".join(
+        (
+            "pbkdf2_sha256",
+            str(PBKDF2_ITERATIONS),
+            base64.b64encode(salt).decode("ascii"),
+            base64.b64encode(digest).decode("ascii"),
+        )
+    )
+
+
+def verify_admin_password(password, encoded_hash):
+    if not isinstance(password, str) or not password:
+        return False
+    try:
+        password_bytes = password.encode("utf-8")
+        iterations, salt, expected_digest = parse_admin_password_hash(encoded_hash)
+    except (UnicodeEncodeError, ValueError):
+        return False
+    supplied_digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        password_bytes,
+        salt,
+        iterations,
+        dklen=len(expected_digest),
+    )
+    return hmac.compare_digest(supplied_digest, expected_digest)
 
 
 def create_admin_session_token(username):
@@ -441,7 +529,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                     urlparse(self.path).path[:256],
                     str(self.client_address[0])[:64],
                     status_code,
-                    details[:500],
+                    details[-ADMIN_LOG_DETAIL_MAX_LENGTH:],
                 ),
             )
 
@@ -460,9 +548,13 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Vary", "Origin")
 
-    def send_json(self, status, payload):
+    def send_json(self, status, payload, audit_details=None):
         if status >= 400 and isinstance(payload, dict):
-            details = payload.get("error", "")
+            details = (
+                payload.get("error", "")
+                if audit_details is None
+                else audit_details
+            )
             self.audit_details = details if isinstance(details, str) else ""
         body = json.dumps(payload, ensure_ascii=True).encode("utf-8")
         self.send_response(status)
@@ -475,7 +567,32 @@ class ApiHandler(BaseHTTPRequestHandler):
         )
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+    def send_error(self, code, message=None, explain=None):
+        details = f"HTTP {code}: {message or ''} {explain or ''}".strip()
+        self.close_connection = True
+        self.send_json(
+            code,
+            {"error": "Não foi possível processar a solicitação."},
+            audit_details=details,
+        )
+
+    def send_internal_error(self):
+        details = traceback.format_exc()
+        LOGGER.error(
+            "Erro interno ao processar %s\n%s",
+            urlparse(self.path).path,
+            details,
+        )
+        self.send_json(
+            500,
+            {"error": "Ocorreu um erro interno. Tente novamente."},
+            audit_details=details,
+        )
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -488,6 +605,12 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        try:
+            self.handle_get()
+        except Exception:
+            self.send_internal_error()
+
+    def handle_get(self):
         path = urlparse(self.path).path
         if path == "/":
             self.send_response(302)
@@ -514,10 +637,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             return
         with database_session() as connection:
             if path.endswith("health"):
-                self.send_json(
-                    200,
-                    {"status": "ok", "database": "ok"},
-                )
+                response_payload = {"status": "ok", "database": "ok"}
             elif path.endswith("latest"):
                 latest = connection.execute(
                     "SELECT * FROM readings WHERE panic = 0 ORDER BY id DESC LIMIT 1"
@@ -536,31 +656,35 @@ class ApiHandler(BaseHTTPRequestHandler):
                        WHERE resolved_at IS NULL
                        ORDER BY id DESC LIMIT 50"""
                 ).fetchall()
-                self.send_json(
-                    200,
-                    {
-                        "reading": dict(latest) if latest else None,
-                        "latest_panic": dict(latest_panic) if latest_panic else None,
-                        "active_alerts": [
-                            {
-                                **dict(alert),
-                                "status": (
-                                    "acknowledged"
-                                    if alert["acknowledged_at"]
-                                    else "active"
-                                ),
-                            }
-                            for alert in alert_rows
-                        ],
-                    },
-                )
+                response_payload = {
+                    "reading": dict(latest) if latest else None,
+                    "latest_panic": dict(latest_panic) if latest_panic else None,
+                    "active_alerts": [
+                        {
+                            **dict(alert),
+                            "status": (
+                                "acknowledged"
+                                if alert["acknowledged_at"]
+                                else "active"
+                            ),
+                        }
+                        for alert in alert_rows
+                    ],
+                }
             else:
                 rows = connection.execute(
                     "SELECT * FROM readings ORDER BY id DESC LIMIT 100"
                 ).fetchall()
-                self.send_json(200, {"readings": [dict(row) for row in rows]})
+                response_payload = {"readings": [dict(row) for row in rows]}
+        self.send_json(200, response_payload)
 
     def do_POST(self):
+        try:
+            self.handle_post()
+        except Exception:
+            self.send_internal_error()
+
+    def handle_post(self):
         path = urlparse(self.path).path
         if path == "/api/v1/admin/login":
             self.handle_admin_login()
@@ -643,7 +767,11 @@ class ApiHandler(BaseHTTPRequestHandler):
             )
             self.send_json(201, {"reading": reading})
         except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as error:
-            self.send_json(400, {"error": str(error)})
+            self.send_json(
+                400,
+                {"error": "Não foi possível processar os dados enviados."},
+                audit_details=f"{type(error).__name__}: {error}",
+            )
 
     def handle_admin_login(self):
         try:
@@ -664,7 +792,11 @@ class ApiHandler(BaseHTTPRequestHandler):
                 raise ValueError("credenciais invalidas")
         except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as error:
             self.audit_username = ""
-            self.send_json(400, {"error": str(error)})
+            self.send_json(
+                400,
+                {"error": "Dados de acesso inválidos."},
+                audit_details=f"{type(error).__name__}: {error}",
+            )
             return
 
         self.audit_username = username
@@ -676,9 +808,7 @@ class ApiHandler(BaseHTTPRequestHandler):
         valid_username = hmac.compare_digest(
             username.encode("utf-8"), ADMIN_USERNAME.encode("utf-8")
         )
-        valid_password = hmac.compare_digest(
-            password.encode("utf-8"), ADMIN_PASSWORD.encode("utf-8")
-        )
+        valid_password = verify_admin_password(password, ADMIN_PASSWORD_HASH)
         if not (valid_username and valid_password):
             self.send_json(401, {"error": "usuario ou senha invalidos"})
             return
@@ -757,12 +887,18 @@ class ApiHandler(BaseHTTPRequestHandler):
         else:
             return
 
-        self.record_admin_log(
-            event_type,
-            status_code,
-            getattr(self, "audit_username", ""),
-            getattr(self, "audit_details", ""),
-        )
+        try:
+            self.record_admin_log(
+                event_type,
+                status_code,
+                getattr(self, "audit_username", ""),
+                getattr(self, "audit_details", ""),
+            )
+        except Exception:
+            LOGGER.exception(
+                "Nao foi possivel armazenar o log da API para %s",
+                path,
+            )
 
     def log_message(self, format_string, *args):
         request_line = args[0] if args and isinstance(args[0], str) else ""
@@ -774,6 +910,15 @@ class ApiHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--hash-admin-password"]:
+        password = getpass.getpass("Nova senha administrativa: ")
+        confirmation = getpass.getpass("Confirme a senha: ")
+        if not password:
+            raise SystemExit("A senha nao pode ser vazia.")
+        if password != confirmation:
+            raise SystemExit("As senhas nao conferem.")
+        print(hash_admin_password(password))
+        raise SystemExit(0)
     validate_security_configuration()
     with database_session():
         pass

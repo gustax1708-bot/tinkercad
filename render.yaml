@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     rootDir: CURA
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install --require-hashes -r requirements.lock
     startCommand: python api.py
     healthCheckPath: /api/v1/health
     envVars:
@@ -14,7 +14,7 @@ services:
         generateValue: true
       - key: ADMIN_USERNAME
         sync: false
-      - key: ADMIN_PASSWORD
+      - key: ADMIN_PASSWORD_HASH
         sync: false
       - key: ADMIN_SESSION_SECRET
         generateValue: true

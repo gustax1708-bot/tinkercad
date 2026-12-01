@@ -6,6 +6,17 @@ document.addEventListener("DOMContentLoaded", () => {
     new URL(page, window.location.href).pathname;
   let toastTimer;
 
+  const setMenuOpen = (isOpen) => {
+    if (!sidebar || !menuButton) return;
+    sidebar.classList.toggle("open", isOpen);
+    menuButton.setAttribute("aria-controls", sidebar.id);
+    menuButton.setAttribute("aria-expanded", String(isOpen));
+    menuButton.setAttribute(
+      "aria-label",
+      isOpen ? "Fechar menu" : "Abrir menu",
+    );
+  };
+
   if (window.lucide && typeof window.lucide.createIcons === "function") {
     window.lucide.createIcons();
   }
@@ -60,9 +71,27 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   if (menuButton && sidebar) {
-    menuButton.addEventListener("click", () =>
-      sidebar.classList.toggle("open"),
-    );
+    setMenuOpen(sidebar.classList.contains("open"));
+    menuButton.addEventListener("click", () => {
+      const isOpen = !sidebar.classList.contains("open");
+      setMenuOpen(isOpen);
+      if (isOpen) sidebar.querySelector(".nav-item")?.focus();
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (
+        sidebar.classList.contains("open") &&
+        !sidebar.contains(event.target) &&
+        !menuButton.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && sidebar.classList.contains("open")) {
+        setMenuOpen(false);
+        menuButton.focus();
+      }
+    });
   }
 
   document
@@ -145,7 +174,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (target) {
         target.scrollIntoView({ behavior: "smooth", block: "start" });
       }
-      if (sidebar) sidebar.classList.remove("open");
+      setMenuOpen(false);
     });
   });
 });

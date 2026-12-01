@@ -155,7 +155,9 @@ th {
 }
 
 td:last-child {
-  white-space: normal;
+  max-width: 520px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 @media (max-width: 640px) {

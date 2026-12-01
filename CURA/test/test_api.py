@@ -18,12 +18,12 @@ class ApiHttpTests(unittest.TestCase):
         self.original_database = api.DATABASE
         self.original_token = api.DEVICE_TOKEN
         self.original_admin_username = api.ADMIN_USERNAME
-        self.original_admin_password = api.ADMIN_PASSWORD
+        self.original_admin_password_hash = api.ADMIN_PASSWORD_HASH
         self.original_admin_session_secret = api.ADMIN_SESSION_SECRET
         api.DATABASE = Path(self.temp_dir.name) / "readings.sqlite3"
         api.DEVICE_TOKEN = "test-token"
         api.ADMIN_USERNAME = "test-admin"
-        api.ADMIN_PASSWORD = "test-admin-password"
+        api.ADMIN_PASSWORD_HASH = api.hash_admin_password("test-admin-password")
         api.ADMIN_SESSION_SECRET = "test-admin-session-secret-" * 2
         api.LOGIN_ATTEMPTS.clear()
         self.admin_session_token = None
@@ -44,7 +44,7 @@ class ApiHttpTests(unittest.TestCase):
         api.DATABASE = self.original_database
         api.DEVICE_TOKEN = self.original_token
         api.ADMIN_USERNAME = self.original_admin_username
-        api.ADMIN_PASSWORD = self.original_admin_password
+        api.ADMIN_PASSWORD_HASH = self.original_admin_password_hash
         api.ADMIN_SESSION_SECRET = self.original_admin_session_secret
         api.LOGIN_ATTEMPTS.clear()
         self.temp_dir.cleanup()
@@ -115,14 +115,121 @@ class ApiHttpTests(unittest.TestCase):
 
     def test_unsupported_method_is_logged_without_handler_error(self):
         output = StringIO()
+        token = self.admin_session()
         with redirect_stdout(output):
             self.connection.request("PUT", "/api/v1/latest")
             response = self.connection.getresponse()
             body = response.read()
 
         self.assertEqual(response.status, 501)
-        self.assertIn(b"Unsupported method", body)
+        self.assertEqual(
+            json.loads(body),
+            {"error": "Não foi possível processar a solicitação."},
+        )
         self.assertIn("501", output.getvalue())
+        self.connection.request(
+            "GET",
+            "/api/v1/admin/logs",
+            headers={"X-Admin-Session": token},
+        )
+        logs = json.loads(self.connection.getresponse().read())["logs"]
+        error_log = next(
+            log
+            for log in logs
+            if log["event_type"] == "api_error" and log["status_code"] == 501
+        )
+        self.assertIn("Unsupported method", error_log["details"])
+
+    def test_invalid_telemetry_returns_simple_error_and_logs_details(self):
+        token = self.admin_session()
+        self.connection.request(
+            "POST",
+            "/api/v1/readings",
+            "{",
+            {
+                "Content-Type": "application/json",
+                "X-Device-Token": "test-token",
+            },
+        )
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 400)
+        self.assertEqual(
+            json.loads(response.read()),
+            {"error": "Não foi possível processar os dados enviados."},
+        )
+
+        self.connection.request(
+            "GET",
+            "/api/v1/admin/logs",
+            headers={"X-Admin-Session": token},
+        )
+        logs = json.loads(self.connection.getresponse().read())["logs"]
+        error_log = next(
+            log
+            for log in logs
+            if log["event_type"] == "api_error" and log["status_code"] == 400
+        )
+        self.assertIn("JSONDecodeError", error_log["details"])
+
+    def test_internal_api_errors_are_generic_and_saved_in_admin_logs(self):
+        token = self.admin_session()
+        connect_database = api.connect_database
+        calls = 0
+
+        def fail_first_database_connection():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise sqlite3.OperationalError("sensitive database detail")
+            return connect_database()
+
+        with patch.object(
+            api,
+            "connect_database",
+            side_effect=fail_first_database_connection,
+        ):
+            with self.assertLogs("api", level="ERROR"):
+                self.connection.request("GET", "/api/v1/latest")
+                response = self.connection.getresponse()
+                body = response.read()
+
+            self.assertEqual(response.status, 500)
+            self.assertEqual(
+                json.loads(body),
+                {"error": "Ocorreu um erro interno. Tente novamente."},
+            )
+            self.assertNotIn(b"sensitive database detail", body)
+
+            self.connection.request(
+                "GET",
+                "/api/v1/admin/logs",
+                headers={"X-Admin-Session": token},
+            )
+            logs = json.loads(self.connection.getresponse().read())["logs"]
+
+        error_log = next(
+            log
+            for log in logs
+            if log["event_type"] == "api_error" and log["status_code"] == 500
+        )
+        self.assertIn("OperationalError", error_log["details"])
+        self.assertIn("sensitive database detail", error_log["details"])
+
+    def test_disconnected_client_does_not_raise_while_sending_json(self):
+        for disconnect_error in (BrokenPipeError, ConnectionResetError):
+            with self.subTest(disconnect_error=disconnect_error.__name__):
+                handler = api.ApiHandler.__new__(api.ApiHandler)
+                handler.headers = {}
+                handler.wfile = Mock()
+                handler.wfile.write.side_effect = disconnect_error()
+                handler.send_response = Mock()
+                handler.send_header = Mock()
+                handler.send_cors_headers = Mock()
+                handler.end_headers = Mock()
+
+                handler.send_json(200, {"status": "ok"})
+
+                handler.wfile.write.assert_called_once()
 
     def test_telemetry_endpoints_are_not_cached(self):
         for path in ("/api/v1/latest", "/api/v1/history", "/api/v1/health"):
@@ -276,13 +383,23 @@ class ApiHttpTests(unittest.TestCase):
 
     def test_long_admin_username_and_password_are_accepted(self):
         api.ADMIN_USERNAME = "operator-" + "u" * 4000
-        api.ADMIN_PASSWORD = "p" * 4000
+        long_password = "p" * 4000
+        api.ADMIN_PASSWORD_HASH = api.hash_admin_password(long_password)
 
-        status, result = self.login(api.ADMIN_USERNAME, api.ADMIN_PASSWORD)
+        status, result = self.login(api.ADMIN_USERNAME, long_password)
 
         self.assertEqual(status, 200)
         self.assertLessEqual(len(result["session_token"]), 2048)
         self.assertTrue(api.admin_session_is_valid(result["session_token"]))
+
+    def test_admin_password_hash_is_salted_and_verified(self):
+        first_hash = api.hash_admin_password("same-password")
+        second_hash = api.hash_admin_password("same-password")
+
+        self.assertNotEqual(first_hash, second_hash)
+        self.assertTrue(api.verify_admin_password("same-password", first_hash))
+        self.assertFalse(api.verify_admin_password("wrong-password", first_hash))
+        self.assertFalse(api.verify_admin_password("same-password", "plaintext"))
 
     def test_device_writes_still_require_token(self):
         self.connection.request(
@@ -447,6 +564,7 @@ class ApiHttpTests(unittest.TestCase):
 
     def test_api_allows_loopback_with_development_credentials(self):
         original_token = api.DEVICE_TOKEN
+        original_password_hash = api.ADMIN_PASSWORD_HASH
         original_host = api.HOST
         try:
             self.assertEqual(
@@ -456,21 +574,30 @@ class ApiHttpTests(unittest.TestCase):
             self.assertEqual(api.API_CORS_ORIGIN, "http://localhost:8080")
             api.HOST = "127.0.0.1"
             api.DEVICE_TOKEN = "dev-token"
+            api.ADMIN_PASSWORD_HASH = api.hash_admin_password("local-password")
             api.validate_security_configuration()
         finally:
             api.DEVICE_TOKEN = original_token
+            api.ADMIN_PASSWORD_HASH = original_password_hash
             api.HOST = original_host
+
+    def test_plaintext_admin_password_configuration_is_rejected(self):
+        with patch.dict(api.os.environ, {"ADMIN_PASSWORD": "typed-password"}):
+            with self.assertRaisesRegex(ValueError, "ADMIN_PASSWORD_HASH"):
+                api.validate_security_configuration()
 
     def test_network_bind_requires_strong_device_and_admin_credentials(self):
         original_token = api.DEVICE_TOKEN
         original_username = api.ADMIN_USERNAME
-        original_password = api.ADMIN_PASSWORD
+        original_password_hash = api.ADMIN_PASSWORD_HASH
         original_secret = api.ADMIN_SESSION_SECRET
         original_host = api.HOST
         try:
             api.HOST = "0.0.0.0"
             api.ADMIN_USERNAME = "secure-admin"
-            api.ADMIN_PASSWORD = "strong-admin-password"
+            api.ADMIN_PASSWORD_HASH = api.hash_admin_password(
+                "strong-admin-password"
+            )
             api.ADMIN_SESSION_SECRET = "s" * 32
             for token in ("dev-token", "short-token"):
                 with self.subTest(token=token):
@@ -483,7 +610,7 @@ class ApiHttpTests(unittest.TestCase):
             api.validate_security_configuration()
 
             api.ADMIN_USERNAME = "secure-admin"
-            api.ADMIN_PASSWORD = "x"
+            api.ADMIN_PASSWORD_HASH = api.hash_admin_password("x")
             api.validate_security_configuration()
 
             api.ADMIN_SESSION_SECRET = "short"
@@ -558,7 +685,7 @@ class ApiHttpTests(unittest.TestCase):
         finally:
             api.DEVICE_TOKEN = original_token
             api.ADMIN_USERNAME = original_username
-            api.ADMIN_PASSWORD = original_password
+            api.ADMIN_PASSWORD_HASH = original_password_hash
             api.ADMIN_SESSION_SECRET = original_secret
             api.HOST = original_host
 

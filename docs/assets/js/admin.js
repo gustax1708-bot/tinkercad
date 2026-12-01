@@ -70,7 +70,9 @@
       logsPanel.hidden = false;
       logsMessage.textContent = `${logs.length} registros recentes`;
     } catch (error) {
-      logsMessage.textContent = error.message;
+      console.error("Não foi possível carregar os registros administrativos.", error);
+      logsMessage.textContent =
+        "Não foi possível carregar os registros. Tente novamente.";
     }
   };
 
@@ -91,11 +93,13 @@
       });
       const result = await response.json();
       if (!response.ok) {
-        throw new Error(
+        loginMessage.textContent =
           response.status === 401
             ? "Usuário ou senha inválidos."
-            : result.error || "Não foi possível entrar.",
-        );
+            : response.status === 429
+              ? "Muitas tentativas. Tente novamente mais tarde."
+              : "Não foi possível entrar. Tente novamente.";
+        return;
       }
       if (typeof result.session_token !== "string" || !result.session_token) {
         throw new Error("A API não retornou uma sessão válida.");
@@ -104,7 +108,9 @@
       loginForm.reset();
       await loadLogs();
     } catch (error) {
-      loginMessage.textContent = error.message;
+      console.error("Não foi possível iniciar a sessão administrativa.", error);
+      loginMessage.textContent =
+        "Não foi possível entrar. Verifique a conexão e tente novamente.";
     } finally {
       loginButton.disabled = false;
     }

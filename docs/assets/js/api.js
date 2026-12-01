@@ -589,8 +589,17 @@
       button.disabled = false;
       const toast = document.querySelector("#toast");
       if (toast) {
+        const safeMessages = [
+          "Acesse /admin e entre como administrador para alterar alertas.",
+          "Sessão administrativa expirada. Entre novamente em /admin.",
+          "Não foi possível atualizar o alerta.",
+        ];
         const toastText = toast.querySelector("span");
-        if (toastText) toastText.textContent = error.message;
+        if (toastText) {
+          toastText.textContent = safeMessages.includes(error.message)
+            ? error.message
+            : "Não foi possível atualizar o alerta. Tente novamente.";
+        }
         toast.classList.add("show");
         window.setTimeout(() => toast.classList.remove("show"), 5000);
       }

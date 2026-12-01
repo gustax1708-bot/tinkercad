@@ -188,6 +188,16 @@
   .wiring-map {
     gap: 10px;
   }
+
+  .power-reading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .power-reading small {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
 }
 
 .component-visual {
@@ -603,6 +613,7 @@
   border-radius: 7px;
   color: var(--ink);
   background: #fff;
+  text-decoration: none;
   text-align: left;
 }
 

@@ -9,14 +9,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const isPagesPath = window.location.pathname.includes("/pages/");
   const legalPath = isPagesPath ? "./" : "./pages/";
+  const createIcon = (name) => {
+    const icon = document.createElement("i");
+    icon.dataset.lucide = name;
+    return icon;
+  };
+
   const siteFooter = document.createElement("footer");
   siteFooter.className = "site-footer";
-  siteFooter.innerHTML = `
-    <span>Protótipo experimental — não substitui avaliação médica.</span>
-    <nav aria-label="Informações legais">
-      <a href="${legalPath}privacy.html">Privacidade</a>
-      <a href="${legalPath}terms.html">Termos e condições</a>
-    </nav>`;
+  const footerMessage = document.createElement("span");
+  footerMessage.textContent =
+    "Protótipo experimental — não substitui avaliação médica.";
+  const legalNavigation = document.createElement("nav");
+  legalNavigation.setAttribute("aria-label", "Informações legais");
+  [
+    ["Privacidade", "privacy.html"],
+    ["Termos e condições", "terms.html"],
+  ].forEach(([label, path]) => {
+    const link = document.createElement("a");
+    link.href = `${legalPath}${path}`;
+    link.textContent = label;
+    legalNavigation.append(link);
+  });
+  siteFooter.append(footerMessage, legalNavigation);
   const mainContent = document.querySelector(".main-content, .legal-page");
   (mainContent || document.body).append(siteFooter);
 
@@ -97,27 +112,33 @@ document.addEventListener("DOMContentLoaded", () => {
   accessPanel.id = "accessibilityPanel";
   accessPanel.setAttribute("aria-label", "Opções de acessibilidade");
   accessPanel.hidden = true;
-  accessPanel.innerHTML = `
-    <h2>Acessibilidade</h2>
-    <button class="accessibility-option" type="button" data-accessibility-setting="theme" aria-pressed="false">
-      <span data-setting-label>Modo escuro</span><i data-lucide="moon"></i>
-    </button>
-    <button class="accessibility-option" type="button" data-accessibility-setting="contrast" aria-pressed="false">
-      <span>Alto contraste</span><i data-lucide="contrast"></i>
-    </button>
-    <button class="accessibility-option" type="button" data-accessibility-setting="largeText" aria-pressed="false">
-      <span>Aumentar texto</span><i data-lucide="type"></i>
-    </button>
-    <button class="accessibility-option" type="button" data-accessibility-setting="reduceMotion" aria-pressed="false">
-      <span>Reduzir movimento</span><i data-lucide="accessibility"></i>
-    </button>`;
+  const accessHeading = document.createElement("h2");
+  accessHeading.textContent = "Acessibilidade";
+  accessPanel.append(accessHeading);
+  [
+    ["theme", "Modo escuro", "moon"],
+    ["contrast", "Alto contraste", "contrast"],
+    ["largeText", "Aumentar texto", "type"],
+    ["reduceMotion", "Reduzir movimento", "accessibility"],
+  ].forEach(([setting, labelText, iconName]) => {
+    const option = document.createElement("button");
+    option.className = "accessibility-option";
+    option.type = "button";
+    option.dataset.accessibilitySetting = setting;
+    option.setAttribute("aria-pressed", "false");
+    const label = document.createElement("span");
+    label.textContent = labelText;
+    if (setting === "theme") label.dataset.settingLabel = "";
+    option.append(label, createIcon(iconName));
+    accessPanel.append(option);
+  });
   const accessButton = document.createElement("button");
   accessButton.className = "accessibility-launcher";
   accessButton.type = "button";
   accessButton.setAttribute("aria-label", "Abrir opções de acessibilidade");
   accessButton.setAttribute("aria-controls", accessPanel.id);
   accessButton.setAttribute("aria-expanded", "false");
-  accessButton.innerHTML = '<i data-lucide="accessibility"></i>';
+  accessButton.append(createIcon("accessibility"));
   document.body.append(accessPanel, accessButton);
 
   accessButton.addEventListener("click", () => {
@@ -170,9 +191,7 @@ document.addEventListener("DOMContentLoaded", () => {
         accountAvatar.textContent = initials;
       } else {
         accountAvatar.replaceChildren();
-        const userIcon = document.createElement("i");
-        userIcon.dataset.lucide = "user-round";
-        accountAvatar.append(userIcon);
+        accountAvatar.append(createIcon("user-round"));
       }
     }
 
@@ -181,7 +200,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const label = profile ? "Sair" : "Entrar";
       authAction.setAttribute("aria-label", label);
       authAction.title = label;
-      authAction.innerHTML = `<i data-lucide="${profile ? "log-out" : "log-in"}"></i>`;
+      authAction.replaceChildren(
+        createIcon(profile ? "log-out" : "log-in"),
+      );
       if (iconLibrary && typeof iconLibrary.createIcons === "function") {
         iconLibrary.createIcons();
       }

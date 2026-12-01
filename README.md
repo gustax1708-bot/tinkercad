@@ -114,7 +114,12 @@ O launcher inicia ou reutiliza o dashboard e a API naquele computador:
 O dashboard usa HTTP local e encaminha `/api/v1/health`, `/api/v1/latest`, `/api/v1/history` e as ações de alerta para a API.
 O banco SQLite fica em `CURA/readings.sqlite3` e mantém as leituras e alertas entre reinicializações do serviço nesse computador. Para iniciar sem conflito caso as portas padrão já estejam em uso, configure portas alternativas antes de executar:
 
-No modo local restrito a `127.0.0.1`, abra `http://localhost:8080/admin/` e use o login local padrão (`admin` / `dev-admin-password-local-only`). Na implantação do Render, configure `ADMIN_USERNAME` e `ADMIN_PASSWORD` em **Environment** e entre em `https://gustax1708-bot.github.io/tinkercad/admin/`. Nunca inclua credenciais no código publicado.
+Para usar `/admin` localmente, gere um hash antes de iniciar os serviços. No PowerShell, na raiz do repositório, execute `py -3 CURA\api.py --hash-admin-password`, informe e confirme a senha sem que ela apareça no terminal, e copie somente o hash impresso para `$env:ADMIN_PASSWORD_HASH`. Depois inicie `py -3 tools/dev_services.py` e acesse `http://localhost:8080/admin/`. Na implantação do Render, configure `ADMIN_USERNAME` e `ADMIN_PASSWORD_HASH` em **Environment** e entre em `https://gustax1708-bot.github.io/tinkercad/admin/`. O servidor guarda apenas um hash PBKDF2-HMAC-SHA256 com salt aleatório; nunca configure a senha em texto puro. Nunca inclua credenciais no código publicado.
+
+```powershell
+$env:ADMIN_PASSWORD_HASH = "<hash-gerado>"
+py -3 tools/dev_services.py
+```
 
 ```powershell
 $env:SITE_PORT = "18080"
@@ -134,31 +139,41 @@ Após a publicação, qualquer pessoa com o endereço pode abrir a versão mais 
 
 O Pages hospeda apenas o frontend estático. Para uma implantação gratuita de demonstração, a API pode rodar no Render Free e usar PostgreSQL do Neon Free; o arquivo `render.yaml` configura o serviço e a variável privada `DATABASE_URL`. Crie primeiro um banco PostgreSQL no Neon e depois conecte sua connection string como `DATABASE_URL` ao serviço do Render durante a criação do Blueprint. A API usa SQLite local quando `DATABASE_URL` não está definida e PostgreSQL quando ela está definida. O banco Neon mantém os dados fora do sistema de arquivos temporário do Render.
 
+O Render instala as dependências Python a partir de `CURA/requirements.lock` com verificação de hashes, para obter as mesmas versões resolvidas. `CURA/requirements.txt` continua sendo a lista de dependências diretas. Depois de alterar essa lista, atualize o lockfile com `pip-tools`:
+
+```powershell
+py -3 -m pip install pip-tools
+py -3 -m piptools compile --generate-hashes --no-strip-extras --output-file CURA\requirements.lock CURA\requirements.txt
+```
+
+Para atualizar intencionalmente todas as versões fixadas, acrescente `--upgrade` ao comando.
+
 Passo a passo:
 
 1. No Neon, crie um projeto PostgreSQL no plano gratuito e copie a connection string com SSL. Mantenha-a privada.
 2. Envie as alterações do repositório para o GitHub.
-3. No Render, escolha **New → Blueprint**, conecte este repositório e confirme o serviço `cuida-plus-api` no plano **Free**. Quando solicitado, configure `DATABASE_URL` com a connection string do Neon e defina `ADMIN_USERNAME` e `ADMIN_PASSWORD` como variáveis privadas. O Blueprint gera `DEVICE_TOKEN` e `ADMIN_SESSION_SECRET`; mantenha os valores privados.
+3. Antes do deploy, gere o hash da senha com `py -3 CURA\api.py --hash-admin-password` e guarde apenas o hash. No Render, escolha **New → Blueprint**, conecte este repositório e confirme o serviço `cuida-plus-api` no plano **Free**. Quando solicitado, configure `DATABASE_URL` com a connection string do Neon e defina `ADMIN_USERNAME` e `ADMIN_PASSWORD_HASH` como variáveis privadas. O Blueprint gera `DEVICE_TOKEN` e `ADMIN_SESSION_SECRET`; mantenha os valores privados.
 4. Depois do deploy, abra `https://cura-plus-api.onrender.com/api/v1/health`. O esperado é `{"status":"ok","database":"ok"}`. Caso o Render atribua outro endereço, atualize a URL padrão em `docs/assets/js/api.js` para esse endereço e envie a alteração para o GitHub.
 5. Aguarde o workflow do GitHub Pages terminar e abra o painel publicado.
 
-No plano gratuito, a API do Render pode suspender após inatividade e demorar para responder quando iniciar novamente. Os serviços gratuitos têm limites de uso que podem mudar; confira os planos e limites atuais do [Render](https://render.com/docs/free) e do [Neon](https://neon.com/pricing). `GET /api/v1/latest` e `GET /api/v1/history` permanecem públicos para que o site continue exibindo a telemetria. O login de `/admin/` usa a conta configurada no servidor; logs e ações de alerta exigem uma sessão assinada, com validade de oito horas. A tela administrativa não aparece na navegação do site e solicita aos robôs que não a indexem; o endereço não substitui autenticação. Tentativas de login e erros da API são registrados no banco. O limite de tentativas é mantido em memória pelo processo e reinicia junto com a API. A rota de saúde permanece pública para monitoramento, e o `DEVICE_TOKEN` é exclusivo para gravações da pulseira. O perfil, preferências e medicamentos são armazenados no navegador de cada dispositivo e não são sincronizados entre máquinas.
+No plano gratuito, a API do Render pode suspender após inatividade e demorar para responder quando iniciar novamente. Os serviços gratuitos têm limites de uso que podem mudar; confira os planos e limites atuais do [Render](https://render.com/docs/free) e do [Neon](https://neon.com/pricing). `GET /api/v1/latest` e `GET /api/v1/history` permanecem públicos para que o site continue exibindo a telemetria. O login de `/admin/` usa a conta configurada no servidor; logs e ações de alerta exigem uma sessão assinada, com validade de oito horas. A tela administrativa não aparece na navegação do site e solicita aos robôs que não a indexem; o endereço não substitui autenticação. Tentativas de login e erros da API são registrados no banco e consultáveis em `/admin/`; o usuário recebe mensagens resumidas, enquanto os detalhes técnicos ficam no registro administrativo. O limite de tentativas é mantido em memória pelo processo e reinicia junto com a API. A rota de saúde permanece pública para monitoramento, e o `DEVICE_TOKEN` é exclusivo para gravações da pulseira. O perfil, preferências e medicamentos são armazenados no navegador de cada dispositivo e não são sincronizados entre máquinas.
 
 Para compatibilidade com serviços Render já configurados, a API também aceita `ADMIN_USER` no lugar de `ADMIN_USERNAME` e `ADMIN_TOKEN` como alternativa a `ADMIN_SESSION_SECRET`. Prefira configurar um novo `ADMIN_SESSION_SECRET` aleatório no Render: ele tem precedência e evita reutilizar a antiga chave administrativa.
+
+Se o serviço Render já tiver a variável antiga `ADMIN_PASSWORD`, remova-a e configure `ADMIN_PASSWORD_HASH` antes de atualizar a API; a inicialização recusa deliberadamente configurações que contenham uma senha administrativa em texto puro. O hash é criado localmente pelo utilitário interativo e pode ser usado tanto no Render quanto no desenvolvimento.
 
 Para conectar uma placa física, copie `DEVICE_TOKEN` da área **Environment** do Render para `DEVICE_API_TOKEN` em `CURA/include/secrets.h` e configure `DEVICE_API_URL` com `https://<endereco-do-servico>/api/v1/readings`. O relay lê o token desse arquivo local e nunca o inclui no firmware.
 
 Por padrão, cada computador executa sua própria cópia do dashboard, API e banco SQLite, e a API escuta apenas em `127.0.0.1`. Para usar uma placa física na mesma rede Wi-Fi ou conectar o Wokwi pelo **Private IoT Gateway**, inicie a API em modo de rede local. Isso não publica o dashboard nem a API na internet:
 
 ```powershell
+# Gere o hash da senha com "py -3 CURA\api.py --hash-admin-password" e cole-o
+# em ADMIN_PASSWORD_HASH abaixo; o comando não exibe nem persiste a senha.
 # Gere tokens aleatórios distintos e mantenha-os privados.
 $bytes = New-Object byte[] 32
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $token = [BitConverter]::ToString($bytes).Replace("-", "").ToLowerInvariant()
 $token
-$adminPasswordBytes = New-Object byte[] 32
-[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($adminPasswordBytes)
-$adminPassword = [Convert]::ToBase64String($adminPasswordBytes)
 $adminSessionBytes = New-Object byte[] 32
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($adminSessionBytes)
 $adminSessionSecret = [BitConverter]::ToString($adminSessionBytes).Replace("-", "").ToLowerInvariant()
@@ -167,7 +182,7 @@ $adminSessionSecret = [BitConverter]::ToString($adminSessionBytes).Replace("-", 
 $env:API_HOST = "0.0.0.0"
 $env:DEVICE_TOKEN = $token
 $env:ADMIN_USERNAME = "operador"
-$env:ADMIN_PASSWORD = $adminPassword
+$env:ADMIN_PASSWORD_HASH = "<cole-aqui-o-hash-gerado>"
 $env:ADMIN_SESSION_SECRET = $adminSessionSecret
 py -3 tools/dev_services.py
 ```

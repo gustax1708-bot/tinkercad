@@ -293,9 +293,21 @@ button {
   align-items: center;
   gap: 9px;
   width: 100%;
-  background: transparent;
-  padding: 12px 8px 0;
+  min-height: 52px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--ink);
   text-align: left;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.profile-mini:hover {
+  border-color: var(--deep-mint);
+  background: var(--paper);
 }
 
 .profile-copy {
@@ -1443,7 +1455,32 @@ button {
 
   .menu-button {
     display: grid;
-    margin-right: 8px;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+  }
+
+  .breadcrumbs {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .breadcrumbs strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar-welcome {
+    flex: 1 1 112px;
+    min-width: 0;
+  }
+
+  .topbar-profile-link,
+  .topbar-auth-link {
+    flex: 0 0 33px;
   }
 
   .content-wrap {
@@ -1551,6 +1588,28 @@ button {
 
   .modal {
     padding: 29px 23px;
+  }
+}
+
+@media (max-width: 360px) {
+  .topbar {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .topbar-welcome {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 4px;
+  }
+
+  .topbar-profile-link,
+  .topbar-auth-link {
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
   }
 }
 
@@ -2992,12 +3051,11 @@ body.reduce-motion *::after {
 }
 
 .sidebar-footer .profile-mini {
-  padding: 8px 5px;
-  border-radius: 7px;
+  padding: 8px;
 }
 
 .sidebar-footer .profile-mini:hover {
-  background: rgba(255, 255, 255, 0.72);
+  background: var(--paper);
 }
 
 .sidebar-footer .profile-copy {
@@ -3136,19 +3194,40 @@ body.reduce-motion *::after {
 .legal-header nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 8px;
 }
 
 .site-footer a,
 .legal-header a:not(.legal-brand) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--white);
   color: var(--deep-mint-strong);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    color 0.2s;
+}
+
+.site-footer a:hover,
+.legal-header a:not(.legal-brand):hover {
+  border-color: var(--deep-mint);
+  background: var(--paper);
+  color: var(--ink);
 }
 
 body[data-theme="dark"] .site-footer a,
 body[data-theme="dark"] .legal-header a:not(.legal-brand) {
-  color: var(--muted);
+  color: var(--ink);
 }
 
 body[data-theme="dark"] .legal-brand {
@@ -3243,10 +3322,26 @@ body[data-theme="dark"] .chart-data-point {
 }
 
 .privacy-notice-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #b9d1df;
+  border-radius: 6px;
+  background: #fff;
   color: #07579d;
   font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.privacy-notice-actions a:hover {
+  border-color: #07579d;
+  background: #edf8ff;
 }
 
 .legal-page {
