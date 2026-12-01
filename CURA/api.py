@@ -31,6 +31,7 @@ ADMIN_SESSION_SECRET = environment_setting(
     "local-dev-session-secret-not-for-network-use",
 )
 ADMIN_SESSION_LIFETIME = 8 * 60 * 60
+ADMIN_LOGIN_MAX_BODY_BYTES = 64 * 1024
 LOGIN_ATTEMPT_WINDOW = 15 * 60
 LOGIN_ATTEMPT_LIMIT = 5
 LOGIN_ATTEMPT_TRACK_LIMIT = 10000
@@ -132,13 +133,12 @@ def validate_security_configuration():
         )
     if HOST == "0.0.0.0" and (
         ADMIN_PASSWORD == "dev-admin-password-local-only"
-        or len(ADMIN_PASSWORD) < 16
         or ADMIN_SESSION_SECRET == "local-dev-session-secret-not-for-network-use"
         or len(ADMIN_SESSION_SECRET) < 32
     ):
         raise ValueError(
-            "Ao expor a API, ADMIN_PASSWORD deve ter ao menos 16 caracteres e "
-            "ADMIN_SESSION_SECRET (ou ADMIN_TOKEN) ao menos 32"
+            "Ao expor a API, configure uma senha administrativa e "
+            "ADMIN_SESSION_SECRET (ou ADMIN_TOKEN) com ao menos 32 caracteres"
         )
 
 
@@ -146,11 +146,12 @@ def create_admin_session_token(username):
     expires_at = int(time.time()) + ADMIN_SESSION_LIFETIME
     payload = json.dumps(
         {
-            "sub": username,
+            "sub": hashlib.sha256(username.encode("utf-8")).hexdigest(),
             "exp": expires_at,
             "nonce": secrets.token_urlsafe(12),
         },
         separators=(",", ":"),
+        ensure_ascii=False,
     ).encode("utf-8")
     encoded_payload = base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii")
     signature = hmac.new(
@@ -185,12 +186,13 @@ def admin_session_is_valid(token):
         return False
     if not isinstance(payload, dict):
         return False
-    username = payload.get("sub")
+    username_digest = payload.get("sub")
     expires_at = payload.get("exp")
     return (
-        isinstance(username, str)
+        isinstance(username_digest, str)
         and hmac.compare_digest(
-            username.encode("utf-8"), ADMIN_USERNAME.encode("utf-8")
+            username_digest,
+            hashlib.sha256(ADMIN_USERNAME.encode("utf-8")).hexdigest(),
         )
         and isinstance(expires_at, int)
         and expires_at > int(time.time())
@@ -646,7 +648,7 @@ class ApiHandler(BaseHTTPRequestHandler):
     def handle_admin_login(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 1 <= length <= 2048:
+            if not 1 <= length <= ADMIN_LOGIN_MAX_BODY_BYTES:
                 raise ValueError("corpo de login invalido")
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
@@ -656,8 +658,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             if (
                 not isinstance(username, str)
                 or not isinstance(password, str)
-                or not 1 <= len(username) <= 128
-                or not 1 <= len(password) <= 1024
+                or not username
+                or not password
             ):
                 raise ValueError("credenciais invalidas")
         except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as error:

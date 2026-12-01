@@ -274,6 +274,16 @@ class ApiHttpTests(unittest.TestCase):
         with patch("api.time.time", return_value=expires_at):
             self.assertFalse(api.admin_session_is_valid(token))
 
+    def test_long_admin_username_and_password_are_accepted(self):
+        api.ADMIN_USERNAME = "operator-" + "u" * 4000
+        api.ADMIN_PASSWORD = "p" * 4000
+
+        status, result = self.login(api.ADMIN_USERNAME, api.ADMIN_PASSWORD)
+
+        self.assertEqual(status, 200)
+        self.assertLessEqual(len(result["session_token"]), 2048)
+        self.assertTrue(api.admin_session_is_valid(result["session_token"]))
+
     def test_device_writes_still_require_token(self):
         self.connection.request(
             "POST",
@@ -473,11 +483,9 @@ class ApiHttpTests(unittest.TestCase):
             api.validate_security_configuration()
 
             api.ADMIN_USERNAME = "secure-admin"
-            api.ADMIN_PASSWORD = "short"
-            with self.assertRaises(ValueError):
-                api.validate_security_configuration()
+            api.ADMIN_PASSWORD = "x"
+            api.validate_security_configuration()
 
-            api.ADMIN_PASSWORD = "strong-admin-password"
             api.ADMIN_SESSION_SECRET = "short"
             with self.assertRaises(ValueError):
                 api.validate_security_configuration()

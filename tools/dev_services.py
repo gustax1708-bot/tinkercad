@@ -206,7 +206,12 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
             except ValueError:
                 self.send_error(400, "Invalid content length")
                 return
-            if not 0 <= length <= 2048:
+            max_body_size = (
+                64 * 1024
+                if urlsplit(self.path).path == "/api/v1/admin/login"
+                else 2048
+            )
+            if not 0 <= length <= max_body_size:
                 self.send_error(413, "Request body too large")
                 return
             data = self.rfile.read(length)
