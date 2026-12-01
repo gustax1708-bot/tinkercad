@@ -293,6 +293,7 @@
     },
   };
   let chartReadings = [];
+  let chartHistoryUnavailable = false;
 
   const renderReadingChart = () => {
     const chart = document.querySelector("[data-reading-chart]");
@@ -325,7 +326,11 @@
       emptyState.hidden = false;
       emptyState.textContent = chartReadings.length
         ? `Sem leituras válidas para ${metric.label.toLocaleLowerCase("pt-BR")}.`
-        : "Aguardando leituras para gerar o gráfico.";
+        : document.documentElement.dataset.apiStatus === "offline"
+          ? "API indisponível. O gráfico será exibido quando a conexão voltar."
+          : chartHistoryUnavailable
+            ? "Não foi possível carregar o histórico. Tente novamente."
+            : "Aguardando as primeiras leituras da pulseira.";
       summary.textContent = "";
       return;
     }
@@ -475,8 +480,9 @@
     } · de ${minLabel} a ${maxLabel} · última às ${lastReadingTime}`;
   };
 
-  const updateHistory = (readings) => {
+  const updateHistory = (readings, historyUnavailable = false) => {
     chartReadings = Array.isArray(readings) ? readings : [];
+    chartHistoryUnavailable = historyUnavailable;
     renderReadingChart();
     const log = document.querySelector("[data-reading-log]");
     const activityList = document.querySelector("[data-reading-history]");
@@ -609,6 +615,7 @@
   const refreshDeviceData = async () => {
     if (refreshInProgress) return;
     refreshInProgress = true;
+    let latestReading = null;
     try {
       try {
         const latestResponse = await fetchWithTimeout(
@@ -616,6 +623,7 @@
         );
         if (!latestResponse.ok) throw new Error("API indisponivel");
         const latest = await latestResponse.json();
+        latestReading = latest.reading || null;
         const activeAlerts = Array.isArray(latest.active_alerts)
           ? latest.active_alerts
           : [];
@@ -631,7 +639,7 @@
         setText("[data-health-detail]", "Não foi possível consultar a API");
         setText("[data-reading-updated]", "Sem conexão com a API");
         document.documentElement.dataset.apiStatus = "offline";
-        return;
+        renderReadingChart();
       }
 
       try {
@@ -642,6 +650,7 @@
         const history = await historyResponse.json();
         updateHistory(history.readings || []);
       } catch {
+        updateHistory(latestReading ? [latestReading] : [], true);
         setText("[data-reading-count]", "Histórico indisponível");
       }
     } finally {

@@ -2011,7 +2011,19 @@ body.high-contrast[data-page-theme] .topbar {
 }
 
 .chart-empty {
+  display: grid;
+  min-height: 160px;
   margin: 22px 0;
+  padding: 24px;
+  place-items: center;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: center;
 }
 
 .reading-chart {
