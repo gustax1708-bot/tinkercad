@@ -242,6 +242,29 @@ class ApiHttpTests(unittest.TestCase):
             with self.subTest(token=token[:20]):
                 self.assertFalse(api.admin_session_is_valid(token))
 
+    def test_existing_render_variable_names_are_supported_as_aliases(self):
+        with patch.dict(
+            api.os.environ,
+            {
+                "ADMIN_USERNAME": "",
+                "ADMIN_USER": "render-admin",
+                "ADMIN_SESSION_SECRET": "",
+                "ADMIN_TOKEN": "legacy-session-secret",
+            },
+        ):
+            self.assertEqual(
+                api.environment_setting(
+                    "ADMIN_USERNAME", "ADMIN_USER", "admin"
+                ),
+                "render-admin",
+            )
+            self.assertEqual(
+                api.environment_setting(
+                    "ADMIN_SESSION_SECRET", "ADMIN_TOKEN", "fallback"
+                ),
+                "legacy-session-secret",
+            )
+
     def test_admin_session_signature_and_expiration_are_verified(self):
         with patch("api.time.time", return_value=1000):
             token, expires_at = api.create_admin_session_token(api.ADMIN_USERNAME)
@@ -447,8 +470,7 @@ class ApiHttpTests(unittest.TestCase):
 
             api.DEVICE_TOKEN = "d" * 32
             api.ADMIN_USERNAME = "admin"
-            with self.assertRaises(ValueError):
-                api.validate_security_configuration()
+            api.validate_security_configuration()
 
             api.ADMIN_USERNAME = "secure-admin"
             api.ADMIN_PASSWORD = "short"

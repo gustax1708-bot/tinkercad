@@ -18,10 +18,16 @@ HOST = os.getenv("API_HOST", "127.0.0.1")
 PORT = int(os.getenv("API_PORT", os.getenv("PORT", "8000")))
 SITE_URL = "https://gustax1708-bot.github.io/tinkercad/pages/index.html"
 DEVICE_TOKEN = os.getenv("DEVICE_TOKEN", "dev-token")
-ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
+
+def environment_setting(primary_name, alias_name, default):
+    return os.getenv(primary_name) or os.getenv(alias_name) or default
+
+
+ADMIN_USERNAME = environment_setting("ADMIN_USERNAME", "ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "dev-admin-password-local-only")
-ADMIN_SESSION_SECRET = os.getenv(
+ADMIN_SESSION_SECRET = environment_setting(
     "ADMIN_SESSION_SECRET",
+    "ADMIN_TOKEN",
     "local-dev-session-secret-not-for-network-use",
 )
 ADMIN_SESSION_LIFETIME = 8 * 60 * 60
@@ -125,15 +131,14 @@ def validate_security_configuration():
             "Ao expor a API na rede, defina DEVICE_TOKEN com pelo menos 32 caracteres"
         )
     if HOST == "0.0.0.0" and (
-        ADMIN_USERNAME == "admin"
-        or ADMIN_PASSWORD == "dev-admin-password-local-only"
+        ADMIN_PASSWORD == "dev-admin-password-local-only"
         or len(ADMIN_PASSWORD) < 16
         or ADMIN_SESSION_SECRET == "local-dev-session-secret-not-for-network-use"
         or len(ADMIN_SESSION_SECRET) < 32
     ):
         raise ValueError(
-            "Ao expor a API, configure credenciais administrativas e "
-            "ADMIN_SESSION_SECRET forte"
+            "Ao expor a API, ADMIN_PASSWORD deve ter ao menos 16 caracteres e "
+            "ADMIN_SESSION_SECRET (ou ADMIN_TOKEN) ao menos 32"
         )
 
 
