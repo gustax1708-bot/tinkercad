@@ -1,6 +1,6 @@
 // Service worker do CUIDA+
 // Estratégia: rede primeiro, cache como reserva (assim você sempre vê a versão nova quando está online).
-const CACHE = "cuida-v9";
+const CACHE = "cuida-v10";
 const CACHE_PREFIX = "cuida-";
 
 // Arquivos guardados na instalação, para o app abrir mesmo sem internet.
