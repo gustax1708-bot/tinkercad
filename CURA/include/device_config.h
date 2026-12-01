@@ -11,12 +11,23 @@
 #endif
 constexpr char kWifiSsid[] = "Wokwi-GUEST";
 constexpr char kWifiPassword[] = "";
+#if defined(CUIDA_WOKWI_RENDER)
+constexpr char kApiUrl[] = "http://host.wokwi.internal:8080/api/v1/readings";
+constexpr char kDeviceToken[] = "dev-token";
+#elif defined(CUIDA_WOKWI_LOCAL)
 #ifndef WOKWI_API_URL
 #define WOKWI_API_URL "http://host.wokwi.internal:8000/api/v1/readings"
 #endif
 constexpr char kApiUrl[] = WOKWI_API_URL;
-constexpr uint8_t kWifiChannel = 6;
 constexpr char kDeviceToken[] = CUIDA_DEVICE_TOKEN;
+#else
+#ifndef WOKWI_API_URL
+#define WOKWI_API_URL "http://host.wokwi.internal:8000/api/v1/readings"
+#endif
+constexpr char kApiUrl[] = WOKWI_API_URL;
+constexpr char kDeviceToken[] = CUIDA_DEVICE_TOKEN;
+#endif
+constexpr uint8_t kWifiChannel = 6;
 constexpr char kDeviceId[] = "pulseira-01";
 #else
 #if __has_include("secrets.h")

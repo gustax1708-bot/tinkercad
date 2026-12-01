@@ -3,23 +3,32 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hardware e sensores | CUIDA+</title>
     <meta name="description" content="Hardware vestível do sistema CUIDA+." />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CUIDA+" />
+    <meta property="og:title" content="Hardware e sensores | CUIDA+" />
+    <meta property="og:description" content="Conheça os sensores e conexões do protótipo vestível CUIDA+." />
+    <meta property="og:image" content="https://gustax1708-bot.github.io/tinkercad/assets/images/social-preview.svg" />
+    <meta property="og:image:alt" content="CUIDA+: protótipo experimental de monitoramento remoto." />
+    <meta property="og:url" content="https://gustax1708-bot.github.io/tinkercad/pages/hardware.html" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://gustax1708-bot.github.io/tinkercad/pages/hardware.html" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#07579d" />
+    <link rel="apple-touch-icon" href="../assets/images/apple-touch-icon.png" />
+    <script src="../assets/js/pwa.js" defer></script>
+    <link rel="stylesheet" href="../assets/css/fonts.css" />
     <link rel="stylesheet" href="../assets/css/hardware.css" />
     <link rel="stylesheet" href="../assets/css/home.css" />
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="../assets/js/api.js?v=7" defer></script>
+    <script src="../assets/js/lucide.min.js" defer></script>
+    <script src="../assets/js/api.js?v=9" defer></script>
     <script src="../assets/js/home.js" defer></script>
     <script src="../assets/js/care-features.js" defer></script>
     <script src="../assets/js/hardware.js" defer></script>
   </head>
 
-  <body>
+  <body data-page-theme="hardware">
     <div class="app-shell">
       <aside class="sidebar" id="sidebar">
         <div class="brand">
@@ -58,7 +67,7 @@
             <i data-lucide="share-2"></i><span>Compartilhar</span>
           </button>
           <button class="nav-item" id="downloadButton" type="button">
-            <i data-lucide="download"></i><span>Exportar projeto</span>
+            <i data-lucide="download"></i><span>Exportar leitura</span>
           </button>
         </nav>
         <div class="sidebar-footer">
@@ -185,7 +194,7 @@
                 <div class="card-heading">
                   <div>
                     <span class="card-kicker">SENSORES INSTALADOS</span>
-                    <h3>Sinais vitais</h3>
+                    <h3>Sensores conectados</h3>
                   </div>
                   <i data-lucide="radio-tower" class="heading-icon"></i>
                 </div>
@@ -203,6 +212,22 @@
                   ><span
                     ><strong>MAX30205</strong
                     ><small>Temperatura de contato</small></span
+                  ><span class="sensor-pin">I2C</span>
+                </div>
+                <div class="sensor-item">
+                  <span class="sensor-badge yellow"
+                    ><i data-lucide="move-3d"></i></span
+                  ><span
+                    ><strong>MPU6050</strong
+                    ><small>Aceleração, movimento e giroscópio</small></span
+                  ><span class="sensor-pin">I2C</span>
+                </div>
+                <div class="sensor-item">
+                  <span class="sensor-badge green"
+                    ><i data-lucide="battery-medium"></i></span
+                  ><span
+                    ><strong>MAX17048</strong
+                    ><small>Tensão e estimativa de carga da célula</small></span
                   ><span class="sensor-pin">I2C</span>
                 </div>
               </article>
@@ -276,8 +301,8 @@
                   <small data-reading-battery-voltage>--</small>
                 </div>
                 <div class="component-row">
-                  <span>Autonomia estimada</span>
-                  <small>meta de 12 h</small>
+                  <span>Meta de autonomia</span>
+                  <small>12 h · ainda não validada</small>
                 </div>
                 <div class="component-row">
                   <span>MPU6050 · movimento</span>

@@ -1,5 +1,5 @@
 .firmware-hero .hero-graphic {
-  background: #086bb5;
+  background: var(--hero-graphic-background, #086bb5);
 }
 
 .firmware-hero .code-window {
@@ -156,7 +156,7 @@
 }
 
 .code-action {
-  color: #74817b;
+  color: var(--muted);
   background: transparent;
   font:
     10px var(--font-mono);
@@ -198,7 +198,7 @@
   display: flex;
   justify-content: space-between;
   margin-top: 12px;
-  color: #9aa79f;
+  color: var(--muted);
   font:
     10px var(--font-mono);
 }
@@ -243,7 +243,7 @@
 }
 
 .release-item small {
-  color: #9aa49f;
+  color: var(--muted);
   font:
     10px var(--font-mono);
 }
@@ -272,7 +272,7 @@
 
 .terminal-output p span {
   margin-right: 12px;
-  color: #718c7f;
+  color: #b4c9bc;
 }
 
 .terminal-active {
@@ -285,8 +285,8 @@
   gap: 15px;
   padding: 12px 0;
   border-bottom: 1px solid #edf0ed;
-  color: #7b8780;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .config-row:last-child {
@@ -336,8 +336,29 @@
 }
 
 .dependency-list small {
-  color: #929e96;
-  font-size: 11px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+body[data-theme="dark"] .code-card,
+body[data-theme="dark"] .release-card,
+body[data-theme="dark"] .dependency-list {
+  border-color: var(--line);
+  background: var(--white);
+  color: var(--ink);
+}
+
+body[data-theme="dark"] .dependency-list > div {
+  border-color: var(--line);
+}
+
+body[data-theme="dark"] .release-item p,
+body[data-theme="dark"] .config-row strong {
+  color: var(--muted);
+}
+
+body[data-theme="dark"] .code-action {
+  color: #31506a;
 }
 
 @media (max-width: 1050px) {
