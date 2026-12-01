@@ -13,6 +13,7 @@ HOST = os.getenv("API_HOST", "127.0.0.1")
 PORT = int(os.getenv("API_PORT", os.getenv("PORT", "8000")))
 SITE_URL = "https://gustax1708-bot.github.io/tinkercad/pages/index.html"
 DEVICE_TOKEN = os.getenv("DEVICE_TOKEN", "dev-token")
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "dev-admin-token")
 API_CORS_ORIGIN = "http://localhost:8080"
 API_CORS_ORIGINS = frozenset(
     origin.strip()
@@ -95,6 +96,10 @@ def reading_columns(connection, is_postgres):
 def validate_security_configuration():
     if not DEVICE_TOKEN:
         raise ValueError("DEVICE_TOKEN nao pode ser vazio")
+    if not ADMIN_TOKEN:
+        raise ValueError("ADMIN_TOKEN nao pode ser vazio")
+    if hmac.compare_digest(DEVICE_TOKEN, ADMIN_TOKEN):
+        raise ValueError("ADMIN_TOKEN e DEVICE_TOKEN devem ser diferentes")
     if HOST not in {"127.0.0.1", "0.0.0.0"}:
         raise ValueError("API_HOST deve ser 127.0.0.1 ou 0.0.0.0")
     if HOST == "0.0.0.0" and (
@@ -102,6 +107,12 @@ def validate_security_configuration():
     ):
         raise ValueError(
             "Ao expor a API na rede, defina DEVICE_TOKEN com pelo menos 32 caracteres"
+        )
+    if HOST == "0.0.0.0" and (
+        ADMIN_TOKEN == "dev-admin-token" or len(ADMIN_TOKEN) < 32
+    ):
+        raise ValueError(
+            "Ao expor a API na rede, defina ADMIN_TOKEN com pelo menos 32 caracteres"
         )
 
 
@@ -283,6 +294,10 @@ class ApiHandler(BaseHTTPRequestHandler):
         supplied_token = self.headers.get("X-Device-Token", "")
         return hmac.compare_digest(supplied_token, DEVICE_TOKEN)
 
+    def admin_token_is_valid(self):
+        supplied_token = self.headers.get("X-Admin-Token", "")
+        return hmac.compare_digest(supplied_token, ADMIN_TOKEN)
+
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -302,7 +317,10 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_cors_headers()
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Device-Token")
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type, X-Device-Token, X-Admin-Token",
+        )
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -311,7 +329,10 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_cors_headers()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Device-Token")
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type, X-Device-Token, X-Admin-Token",
+        )
         self.end_headers()
 
     def do_GET(self):
@@ -325,6 +346,9 @@ class ApiHandler(BaseHTTPRequestHandler):
 
         if path not in ("/api/v1/latest", "/api/v1/history", "/api/v1/health"):
             self.send_json(404, {"error": "nao encontrado"})
+            return
+        if path != "/api/v1/health" and not self.admin_token_is_valid():
+            self.send_json(401, {"error": "token de administrador invalido"})
             return
         with database_session() as connection:
             if path.endswith("health"):
@@ -457,8 +481,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(error)})
 
     def handle_alert_action(self, path):
-        if not self.device_token_is_valid():
-            self.send_json(401, {"error": "token invalido"})
+        if not self.admin_token_is_valid():
+            self.send_json(401, {"error": "token de administrador invalido"})
             return
 
         parts = path.split("/")

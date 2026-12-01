@@ -17,8 +17,10 @@ class ApiHttpTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.original_database = api.DATABASE
         self.original_token = api.DEVICE_TOKEN
+        self.original_admin_token = api.ADMIN_TOKEN
         api.DATABASE = Path(self.temp_dir.name) / "readings.sqlite3"
         api.DEVICE_TOKEN = "test-token"
+        api.ADMIN_TOKEN = "test-admin-token"
         self.server = api.ThreadingHTTPServer(("127.0.0.1", 0), api.ApiHandler)
         self.server_thread = threading.Thread(
             target=self.server.serve_forever, daemon=True
@@ -35,6 +37,7 @@ class ApiHttpTests(unittest.TestCase):
         self.server_thread.join(timeout=2)
         api.DATABASE = self.original_database
         api.DEVICE_TOKEN = self.original_token
+        api.ADMIN_TOKEN = self.original_admin_token
         self.temp_dir.cleanup()
 
     def post_reading(self, payload, token="test-token"):
@@ -50,11 +53,11 @@ class ApiHttpTests(unittest.TestCase):
         response = self.connection.getresponse()
         return response.status, json.loads(response.read())
 
-    def post_alert_action(self, alert_id, action, token="test-token"):
+    def post_alert_action(self, alert_id, action, token="test-admin-token"):
         self.connection.request(
             "POST",
             f"/api/v1/alerts/{alert_id}/{action}",
-            headers={"X-Device-Token": token},
+            headers={"X-Admin-Token": token},
         )
         response = self.connection.getresponse()
         return response.status, json.loads(response.read())
@@ -97,7 +100,7 @@ class ApiHttpTests(unittest.TestCase):
     def test_telemetry_endpoints_are_not_cached(self):
         for path in ("/api/v1/latest", "/api/v1/history", "/api/v1/health"):
             self.connection.request(
-                "GET", path, headers={"X-Device-Token": "test-token"}
+                "GET", path, headers={"X-Admin-Token": "test-admin-token"}
             )
             response = self.connection.getresponse()
             response.read()
@@ -135,13 +138,13 @@ class ApiHttpTests(unittest.TestCase):
             self.assertEqual(
                 response.getheader("Access-Control-Allow-Origin"), expected
             )
+            self.assertIn(
+                "X-Admin-Token",
+                response.getheader("Access-Control-Allow-Headers"),
+            )
 
-    def test_dashboard_read_endpoints_are_public(self):
-        for path in (
-            "/api/v1/latest",
-            "/api/v1/history",
-            "/api/v1/health",
-        ):
+    def test_dashboard_reads_and_alert_actions_require_admin_token(self):
+        for path in ("/api/v1/latest", "/api/v1/history"):
             self.connection.request(
                 "GET",
                 path,
@@ -149,11 +152,50 @@ class ApiHttpTests(unittest.TestCase):
             )
             response = self.connection.getresponse()
             response.read()
-            self.assertEqual(response.status, 200)
+            self.assertEqual(response.status, 401)
             self.assertEqual(
                 response.getheader("Access-Control-Allow-Origin"),
                 "https://gustax1708-bot.github.io",
             )
+
+            self.connection.request(
+                "GET",
+                path,
+                headers={"X-Device-Token": "test-token"},
+            )
+            response = self.connection.getresponse()
+            response.read()
+            self.assertEqual(response.status, 401)
+
+            self.connection.request(
+                "GET",
+                path,
+                headers={
+                    "Origin": "https://gustax1708-bot.github.io",
+                    "X-Admin-Token": "test-admin-token",
+                },
+            )
+            response = self.connection.getresponse()
+            response.read()
+            self.assertEqual(response.status, 200)
+
+        self.connection.request(
+            "GET",
+            "/api/v1/health",
+            headers={"Origin": "https://gustax1708-bot.github.io"},
+        )
+        response = self.connection.getresponse()
+        response.read()
+        self.assertEqual(response.status, 200)
+
+        self.connection.request(
+            "POST",
+            "/api/v1/alerts/1/resolve",
+            headers={"X-Device-Token": "test-token"},
+        )
+        response = self.connection.getresponse()
+        response.read()
+        self.assertEqual(response.status, 401)
 
     def test_device_writes_still_require_token(self):
         self.connection.request(
@@ -200,7 +242,7 @@ class ApiHttpTests(unittest.TestCase):
         self.assertEqual(status, 201)
 
         self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Device-Token": "test-token"}
+            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
         )
         response = self.connection.getresponse()
         result = json.loads(response.read())
@@ -243,7 +285,7 @@ class ApiHttpTests(unittest.TestCase):
         )
 
         self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Device-Token": "test-token"}
+            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
         )
         response = self.connection.getresponse()
         latest = json.loads(response.read())
@@ -273,7 +315,7 @@ class ApiHttpTests(unittest.TestCase):
         )
 
         self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Device-Token": "test-token"}
+            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
         )
         response = self.connection.getresponse()
         remaining = json.loads(response.read())["active_alerts"]
@@ -295,7 +337,7 @@ class ApiHttpTests(unittest.TestCase):
         self.assertEqual(self.post_reading(panic)[0], 201)
 
         self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Device-Token": "test-token"}
+            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
         )
         response = self.connection.getresponse()
         result = json.loads(response.read())
@@ -326,6 +368,7 @@ class ApiHttpTests(unittest.TestCase):
 
     def test_api_allows_loopback_with_development_token(self):
         original_token = api.DEVICE_TOKEN
+        original_admin_token = api.ADMIN_TOKEN
         original_host = api.HOST
         try:
             self.assertEqual(
@@ -335,23 +378,36 @@ class ApiHttpTests(unittest.TestCase):
             self.assertEqual(api.API_CORS_ORIGIN, "http://localhost:8080")
             api.HOST = "127.0.0.1"
             api.DEVICE_TOKEN = "dev-token"
+            api.ADMIN_TOKEN = "dev-admin-token"
             api.validate_security_configuration()
         finally:
             api.DEVICE_TOKEN = original_token
+            api.ADMIN_TOKEN = original_admin_token
             api.HOST = original_host
 
-    def test_network_bind_requires_a_strong_device_token(self):
+    def test_network_bind_requires_strong_distinct_tokens(self):
         original_token = api.DEVICE_TOKEN
+        original_admin_token = api.ADMIN_TOKEN
         original_host = api.HOST
         try:
             api.HOST = "0.0.0.0"
+            api.ADMIN_TOKEN = "a" * 32
             for token in ("dev-token", "short-token"):
                 with self.subTest(token=token):
                     api.DEVICE_TOKEN = token
                     with self.assertRaises(ValueError):
                         api.validate_security_configuration()
 
-            api.DEVICE_TOKEN = "a" * 32
+            api.DEVICE_TOKEN = "b" * 32
+            api.ADMIN_TOKEN = "dev-admin-token"
+            with self.assertRaises(ValueError):
+                api.validate_security_configuration()
+
+            api.ADMIN_TOKEN = "b" * 32
+            with self.assertRaises(ValueError):
+                api.validate_security_configuration()
+
+            api.ADMIN_TOKEN = "a" * 32
             api.validate_security_configuration()
             server = api.ThreadingHTTPServer(
                 ("0.0.0.0", 0), api.ApiHandler
@@ -365,6 +421,15 @@ class ApiHttpTests(unittest.TestCase):
             )
             try:
                 connection.request("GET", "/api/v1/latest")
+                response = connection.getresponse()
+                response.read()
+                self.assertEqual(response.status, 401)
+
+                connection.request(
+                    "GET",
+                    "/api/v1/latest",
+                    headers={"X-Admin-Token": "a" * 32},
+                )
                 response = connection.getresponse()
                 response.read()
                 self.assertEqual(response.status, 200)
@@ -385,7 +450,7 @@ class ApiHttpTests(unittest.TestCase):
                     json.dumps({"panic": False, "sensor_contact": True}),
                     {
                         "Content-Type": "application/json",
-                        "X-Device-Token": "a" * 32,
+                        "X-Device-Token": "b" * 32,
                     },
                 )
                 response = connection.getresponse()
@@ -398,6 +463,7 @@ class ApiHttpTests(unittest.TestCase):
                 server_thread.join(timeout=2)
         finally:
             api.DEVICE_TOKEN = original_token
+            api.ADMIN_TOKEN = original_admin_token
             api.HOST = original_host
 
     def test_api_rejects_unapproved_bind_addresses(self):
@@ -489,7 +555,7 @@ class ApiHttpTests(unittest.TestCase):
         self.assertEqual(reading["status"], "queda_possivel")
 
         self.connection.request(
-            "GET", "/api/v1/history", headers={"X-Device-Token": "test-token"}
+            "GET", "/api/v1/history", headers={"X-Admin-Token": "test-admin-token"}
         )
         response = self.connection.getresponse()
         history = json.loads(response.read())
@@ -531,7 +597,7 @@ class ApiHttpTests(unittest.TestCase):
         connection.close()
 
         self.connection.request(
-            "GET", "/api/v1/latest", headers={"X-Device-Token": "test-token"}
+            "GET", "/api/v1/latest", headers={"X-Admin-Token": "test-admin-token"}
         )
         response = self.connection.getresponse()
         latest = json.loads(response.read())

@@ -114,6 +114,8 @@ O launcher inicia ou reutiliza o dashboard e a API naquele computador:
 O dashboard usa HTTP local e encaminha `/api/v1/health`, `/api/v1/latest`, `/api/v1/history` e as ações de alerta para a API.
 O banco SQLite fica em `CURA/readings.sqlite3` e mantém as leituras e alertas entre reinicializações do serviço nesse computador. Para iniciar sem conflito caso as portas padrão já estejam em uso, configure portas alternativas antes de executar:
 
+No modo local restrito a `127.0.0.1`, use `dev-admin-token` quando o painel solicitar a chave administrativa. Na implantação do Render, consulte `ADMIN_TOKEN` em **Environment** e informe-o no painel; não o inclua no código publicado.
+
 ```powershell
 $env:SITE_PORT = "18080"
 $env:API_PORT = "18000"
@@ -136,26 +138,31 @@ Passo a passo:
 
 1. No Neon, crie um projeto PostgreSQL no plano gratuito e copie a connection string com SSL. Mantenha-a privada.
 2. Envie as alterações do repositório para o GitHub.
-3. No Render, escolha **New → Blueprint**, conecte este repositório e confirme o serviço `cuida-plus-api` no plano **Free**. Quando solicitado, configure `DATABASE_URL` com a connection string do Neon. O Blueprint gera um `DEVICE_TOKEN` privado automaticamente.
+3. No Render, escolha **New → Blueprint**, conecte este repositório e confirme o serviço `cuida-plus-api` no plano **Free**. Quando solicitado, configure `DATABASE_URL` com a connection string do Neon. O Blueprint gera `DEVICE_TOKEN` e `ADMIN_TOKEN` privados automaticamente; consulte `ADMIN_TOKEN` em **Environment** para acessar o painel.
 4. Depois do deploy, abra `https://cura-plus-api.onrender.com/api/v1/health`. O esperado é `{"status":"ok","database":"ok"}`. Caso o Render atribua outro endereço, atualize a URL padrão em `docs/assets/js/api.js` para esse endereço e envie a alteração para o GitHub.
 5. Aguarde o workflow do GitHub Pages terminar e abra o painel publicado.
 
-No plano gratuito, a API do Render pode suspender após inatividade e demorar para responder quando iniciar novamente. Os serviços gratuitos têm limites de uso que podem mudar; confira os planos e limites atuais do [Render](https://render.com/docs/free) e do [Neon](https://neon.com/pricing). As rotas GET do painel são públicas e somente leitura; não envie dados pessoais ou médicos reais. Gravações e ações de alerta continuam protegidas pelo `DEVICE_TOKEN`. O login demonstrativo, perfil, preferências e medicamentos são armazenados no navegador de cada dispositivo e não são sincronizados entre máquinas.
+No plano gratuito, a API do Render pode suspender após inatividade e demorar para responder quando iniciar novamente. Os serviços gratuitos têm limites de uso que podem mudar; confira os planos e limites atuais do [Render](https://render.com/docs/free) e do [Neon](https://neon.com/pricing). `GET /api/v1/latest`, `GET /api/v1/history` e as ações de alerta exigem `X-Admin-Token`, validado no servidor; o painel pede o `ADMIN_TOKEN` e o mantém somente na sessão do navegador. É uma chave administrativa compartilhada, não uma conta individual; o login demonstrativo não autentica usuários. A rota de saúde permanece pública para monitoramento. O `DEVICE_TOKEN` é exclusivo para gravações da pulseira. O perfil, preferências e medicamentos são armazenados no navegador de cada dispositivo e não são sincronizados entre máquinas.
 
 Para conectar uma placa física, copie `DEVICE_TOKEN` da área **Environment** do Render para `DEVICE_API_TOKEN` em `CURA/include/secrets.h` e configure `DEVICE_API_URL` com `https://<endereco-do-servico>/api/v1/readings`. O relay lê o token desse arquivo local e nunca o inclui no firmware.
 
 Por padrão, cada computador executa sua própria cópia do dashboard, API e banco SQLite, e a API escuta apenas em `127.0.0.1`. Para usar uma placa física na mesma rede Wi-Fi ou conectar o Wokwi pelo **Private IoT Gateway**, inicie a API em modo de rede local. Isso não publica o dashboard nem a API na internet:
 
 ```powershell
-# Gere um token aleatório forte e mantenha-o privado.
+# Gere tokens aleatórios distintos e mantenha-os privados.
 $bytes = New-Object byte[] 32
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $token = [BitConverter]::ToString($bytes).Replace("-", "").ToLowerInvariant()
 $token
+$adminBytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($adminBytes)
+$adminToken = [BitConverter]::ToString($adminBytes).Replace("-", "").ToLowerInvariant()
+$adminToken
 
-# Use o mesmo token no firmware e na API.
+# DEVICE_TOKEN é usado pelo firmware; ADMIN_TOKEN é informado ao painel.
 $env:API_HOST = "0.0.0.0"
 $env:DEVICE_TOKEN = $token
+$env:ADMIN_TOKEN = $adminToken
 py -3 tools/dev_services.py
 ```
 
@@ -165,7 +172,7 @@ Por padrão, o Wokwi usa o perfil Render: ele envia telemetria sintética ao rel
 
 Para enviar dados à API local em vez do Render, selecione `CURA/wokwi.local.toml`, compile com `pio run -e wokwi` e use o gateway para alcançar a porta `8000`. Configure o mesmo token aleatório em `DEVICE_API_TOKEN` no `secrets.h` e na variável `DEVICE_TOKEN` da API local. Se usar uma porta diferente, ajuste `WOKWI_API_URL` para `http://host.wokwi.internal:<porta>/api/v1/readings`. Redes escolares podem bloquear conexões locais ou o gateway; nesse caso, a política de rede precisa permitir o tráfego.
 
-O servidor local do dashboard continua restrito ao próprio computador em `127.0.0.1:8080`. A API local valida o token nas rotas de escrita e recusa iniciar com o token padrão ou com menos de 32 caracteres ao aceitar conexões da rede. Na API publicada, somente as rotas GET de leitura são públicas; gravações e ações de alerta continuam exigindo token. O servidor local redireciona a raiz para `docs/pages/index.html` e entrega os arquivos estáticos de `docs/`; seu proxy encaminha o token sem expô-lo ao JavaScript. O CORS aceita apenas `http://localhost:8080` e a origem do GitHub Pages.
+O servidor local do dashboard continua restrito ao próprio computador em `127.0.0.1:8080`. Ao aceitar conexões da rede, a API exige `DEVICE_TOKEN` e `ADMIN_TOKEN` distintos, ambos com pelo menos 32 caracteres. `GET /api/v1/latest`, `GET /api/v1/history` e ações de alerta exigem o token administrativo; gravações da pulseira exigem o token do dispositivo. O servidor local entrega os arquivos estáticos de `docs/` e encaminha ao backend o token administrativo digitado no painel. O CORS aceita apenas `http://localhost:8080` e a origem do GitHub Pages.
 
 ## Configurar o firmware
 
@@ -214,7 +221,7 @@ O MAX17048 deve medir a célula, não a saída de 5 V do conversor. Os 12 h são
 
 ## Simulação Wokwi
 
-O firmware e o diagrama continuam disponíveis para compilação e simulação. O relay encaminha leituras sintéticas ao endpoint existente `/api/v1/readings`; a API mantém sua autenticação e grava os dados normalmente, e o dashboard público os atualiza na próxima consulta.
+O firmware e o diagrama continuam disponíveis para compilação e simulação. O relay encaminha leituras sintéticas ao endpoint existente `/api/v1/readings`; a API mantém sua autenticação e grava os dados normalmente, e o dashboard os atualiza na próxima consulta.
 
 Compile o firmware e o chip customizado a partir de `CURA/`:
 
@@ -262,7 +269,7 @@ python3 -m unittest discover -s test -v
 
 Os testes de API executam cenários simulados reproduzíveis de leitura normal, falta de contato, queda com sinal repetido, pânico, reconhecimento e resolução de alertas. Eles usam um banco temporário e não alteram `CURA/readings.sqlite3`. Para o cenário interativo do MPU6050 no simulador, use `CURA/fall_detection.scenario.yaml`.
 
-A API oferece `POST /api/v1/readings`, `GET /api/v1/latest`, `GET /api/v1/history` e `GET /api/v1/health`. Alertas podem ser reconhecidos ou resolvidos com `POST /api/v1/alerts/{id}/acknowledge` e `POST /api/v1/alerts/{id}/resolve`. Os endpoints de saúde, leitura, histórico e ações de alerta também são acessíveis pelo proxy do dashboard na mesma origem.
+A API oferece `POST /api/v1/readings`, `GET /api/v1/latest`, `GET /api/v1/history` e `GET /api/v1/health`. Leituras, histórico e ações de alerta exigem `X-Admin-Token`; `POST /api/v1/readings` exige `X-Device-Token`. A rota de saúde é pública. O proxy do dashboard encaminha o token administrativo à API sem armazená-lo no servidor.
 
 No serviço integrado, confira a disponibilidade da API, do banco e dos arquivos do dashboard com:
 

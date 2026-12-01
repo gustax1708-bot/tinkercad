@@ -65,7 +65,11 @@ class LocalServerTests(unittest.TestCase):
             "get_response",
             return_value=(200, response_body.encode("utf-8")),
         ) as proxy_request:
-            self.connection.request("POST", "/api/v1/alerts/4/acknowledge")
+            self.connection.request(
+                "POST",
+                "/api/v1/alerts/4/acknowledge",
+                headers={"X-Admin-Token": "browser-admin-token"},
+            )
             response = self.connection.getresponse()
             body = json.loads(response.read())
 
@@ -78,7 +82,9 @@ class LocalServerTests(unittest.TestCase):
         )
         self.assertEqual(kwargs["method"], "POST")
         self.assertEqual(kwargs["data"], b"")
-        self.assertIn("X-Device-Token", kwargs["headers"])
+        self.assertEqual(
+            kwargs["headers"]["X-Admin-Token"], "browser-admin-token"
+        )
 
     def test_api_health_is_proxied_without_exposing_device_token_to_frontend(self):
         response_body = json.dumps({"status": "ok", "database": "ok"})
@@ -97,9 +103,29 @@ class LocalServerTests(unittest.TestCase):
         args, kwargs = proxy_request.call_args
         self.assertEqual(args[0], f"{dev_services.API_BASE_URL}/api/v1/health")
         self.assertEqual(kwargs["method"], "GET")
+        self.assertNotIn("X-Device-Token", kwargs["headers"])
+
+    def test_admin_token_is_forwarded_for_dashboard_reads(self):
+        response_body = json.dumps({"reading": None}).encode("utf-8")
+        with patch.object(
+            dev_services,
+            "get_response",
+            return_value=(200, response_body),
+        ) as proxy_request:
+            self.connection.request(
+                "GET",
+                "/api/v1/latest",
+                headers={"X-Admin-Token": "browser-admin-token"},
+            )
+            response = self.connection.getresponse()
+            response.read()
+
+        self.assertEqual(response.status, 200)
+        _, kwargs = proxy_request.call_args
         self.assertEqual(
-            kwargs["headers"]["X-Device-Token"], dev_services.DEVICE_TOKEN
+            kwargs["headers"]["X-Admin-Token"], "browser-admin-token"
         )
+        self.assertNotIn("X-Device-Token", kwargs["headers"])
 
     def test_wokwi_readings_are_forwarded_to_render_with_local_secret(self):
         payload = json.dumps({"heart_rate_bpm": 72}).encode("utf-8")

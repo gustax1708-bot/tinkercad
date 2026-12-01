@@ -36,9 +36,16 @@ document.addEventListener("DOMContentLoaded", () => {
         document.documentElement.dataset.apiBase ||
         window.CUIDA_API_URL ||
         window.location.origin;
-      const response = await fetch(`${apiBase.replace(/\/$/, "")}/api/v1/latest`, {
-        cache: "no-store",
-      });
+      const headers = window.CUIDA_ADMIN_HEADERS();
+      if (!headers) throw new Error("Chave de administrador não informada");
+      const response = await fetch(
+        `${apiBase.replace(/\/$/, "")}/api/v1/latest`,
+        { cache: "no-store", headers },
+      );
+      if (response.status === 401) {
+        window.CUIDA_ADMIN_TOKEN_REJECTED();
+        throw new Error("Chave de administrador inválida");
+      }
       if (!response.ok) throw new Error("API indisponível");
       const payload = await response.json();
       const blob = new Blob([JSON.stringify(payload, null, 2)], {

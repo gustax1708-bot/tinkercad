@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="../assets/css/fonts.css" />
     <link rel="stylesheet" href="../assets/css/home.css" />
     <script src="../assets/js/lucide.min.js" defer></script>
+    <script src="../assets/js/admin-auth.js?v=1" defer></script>
     <script src="../assets/js/home.js" defer></script>
     <script src="../assets/js/care-features.js" defer></script>
   </head>
@@ -174,6 +175,11 @@
                   <span><i class="component-dot orange-dot"></i> POST /api/v1/alerts/{id}/resolve</span>
                   <small>encerra um alerta pendente</small>
                 </div>
+                <p class="welcome-copy">
+                  Última leitura, histórico e ações de alerta exigem a chave
+                  administrativa configurada no servidor. A rota de saúde é
+                  pública; o envio de telemetria exige o token do dispositivo.
+                </p>
               </article>
             </div>
           </section>

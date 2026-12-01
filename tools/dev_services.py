@@ -19,7 +19,7 @@ API_URL = f"{API_BASE_URL}/api/v1/latest"
 API_HEALTH_URL = f"{API_BASE_URL}/api/v1/health"
 API_HISTORY_URL = f"{API_BASE_URL}/api/v1/history"
 SITE_URL = f"http://127.0.0.1:{SITE_PORT}/"
-DEVICE_TOKEN = os.getenv("DEVICE_TOKEN", "dev-token")
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "dev-admin-token")
 RENDER_API_URL = "https://cura-plus-api.onrender.com/api/v1/readings"
 WOKWI_PROXY_TOKEN = "dev-token"
 
@@ -59,11 +59,18 @@ def get_response(url, headers=None, data=None, method=None, timeout=1):
 
 
 def api_is_running():
-    headers = {"X-Device-Token": DEVICE_TOKEN}
-    for url, expected_keys in (
-        (API_HEALTH_URL, {"status", "database"}),
-        (API_URL, {"reading", "latest_panic", "active_alerts"}),
-        (API_HISTORY_URL, {"readings"}),
+    for url, expected_keys, headers in (
+        (API_HEALTH_URL, {"status", "database"}, {}),
+        (
+            API_URL,
+            {"reading", "latest_panic", "active_alerts"},
+            {"X-Admin-Token": ADMIN_TOKEN},
+        ),
+        (
+            API_HISTORY_URL,
+            {"readings"},
+            {"X-Admin-Token": ADMIN_TOKEN},
+        ),
     ):
         status, body = get_response(url, headers=headers)
         if status != 200:
@@ -159,7 +166,10 @@ class FrontendOnlyHandler(SimpleHTTPRequestHandler):
         self.proxy_api_request("POST")
 
     def proxy_api_request(self, method):
-        headers = {"X-Device-Token": DEVICE_TOKEN}
+        headers = {}
+        admin_token = self.headers.get("X-Admin-Token")
+        if admin_token:
+            headers["X-Admin-Token"] = admin_token
         data = None
         if method == "POST":
             headers["Content-Length"] = "0"
