@@ -63,8 +63,7 @@ document.addEventListener("DOMContentLoaded", () => {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
-      showToast("Arquivo JSON da última leitura foi exportado.");
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
       showToast("Não foi possível exportar a leitura. Verifique a API.");
     }
@@ -100,10 +99,11 @@ document.addEventListener("DOMContentLoaded", () => {
       button.addEventListener("click", shareProject);
     });
 
-  const downloadButton = document.querySelector("#downloadButton");
-  if (downloadButton) {
-    downloadButton.addEventListener("click", downloadProjectData);
-  }
+  document
+    .querySelectorAll("#downloadButton, #downloadTopButton")
+    .forEach((button) => {
+      button.addEventListener("click", downloadProjectData);
+    });
 
   const openWorkbench = document.querySelector("#openWorkbench");
   if (openWorkbench) {

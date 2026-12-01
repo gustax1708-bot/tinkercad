@@ -96,7 +96,10 @@ document.addEventListener("DOMContentLoaded", () => {
     document.body.classList.toggle("reduce-motion", accessibilitySettings.reduceMotion);
     document.querySelectorAll("[data-accessibility-setting]").forEach((button) => {
       const setting = button.dataset.accessibilitySetting;
-      button.setAttribute("aria-pressed", String(Boolean(accessibilitySettings[setting])));
+      const isPressed = Boolean(accessibilitySettings[setting]);
+      button.setAttribute("aria-pressed", String(isPressed));
+      const stateLabel = button.querySelector("[data-setting-state]");
+      if (stateLabel) stateLabel.textContent = isPressed ? "Ativado" : "Desativado";
     });
     const themeButton = document.querySelector('[data-accessibility-setting="theme"]');
     if (themeButton) {
@@ -119,7 +122,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ["theme", "Modo escuro", "moon"],
     ["contrast", "Alto contraste", "contrast"],
     ["largeText", "Aumentar texto", "type"],
-    ["reduceMotion", "Reduzir movimento", "accessibility"],
+    ["reduceMotion", "Reduzir movimento", "circle-pause"],
   ].forEach(([setting, labelText, iconName]) => {
     const option = document.createElement("button");
     option.className = "accessibility-option";
@@ -129,7 +132,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const label = document.createElement("span");
     label.textContent = labelText;
     if (setting === "theme") label.dataset.settingLabel = "";
-    option.append(label, createIcon(iconName));
+    option.append(label);
+    if (setting === "reduceMotion") {
+      const stateLabel = document.createElement("span");
+      stateLabel.className = "accessibility-option-state";
+      stateLabel.dataset.settingState = "";
+      stateLabel.setAttribute("aria-hidden", "true");
+      option.append(stateLabel);
+    }
+    option.append(createIcon(iconName));
     accessPanel.append(option);
   });
   const accessButton = document.createElement("button");
@@ -138,7 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
   accessButton.setAttribute("aria-label", "Abrir opções de acessibilidade");
   accessButton.setAttribute("aria-controls", accessPanel.id);
   accessButton.setAttribute("aria-expanded", "false");
-  accessButton.append(createIcon("accessibility"));
+  accessButton.append(createIcon("person-standing"));
   document.body.append(accessPanel, accessButton);
 
   accessButton.addEventListener("click", () => {

@@ -1,6 +1,7 @@
 // Service worker do CUIDA+
 // Estratégia: rede primeiro, cache como reserva (assim você sempre vê a versão nova quando está online).
-const CACHE = "cuida-v5";
+const CACHE = "cuida-v8";
+const CACHE_PREFIX = "cuida-";
 
 // Arquivos guardados na instalação, para o app abrir mesmo sem internet.
 const ARQUIVOS = [
@@ -22,6 +23,7 @@ const ARQUIVOS = [
   "./assets/css/hardware.css",
   "./assets/css/firmware.css",
   "./assets/css/fonts.css",
+  "./assets/css/pwa.css",
   "./assets/fonts/space-grotesk-latin-400-normal.woff2",
   "./assets/fonts/space-grotesk-latin-500-normal.woff2",
   "./assets/fonts/space-grotesk-latin-600-normal.woff2",
@@ -39,19 +41,44 @@ const ARQUIVOS = [
   "./assets/images/icon-512.png",
   "./assets/images/icon-maskable-512.png",
 ];
+const CACHEABLE_PATHS = new Set(
+  ARQUIVOS.map((arquivo) => new URL(arquivo, self.registration.scope).pathname)
+);
+const ADMIN_PATH = new URL("./admin/", self.registration.scope).pathname;
+
+function responseCanBeCached(response, requestUrl) {
+  const cacheControl = response.headers.get("Cache-Control") || "";
+  const hasVaryWildcard = (response.headers.get("Vary") || "")
+    .split(",")
+    .some((value) => value.trim() === "*");
+  const responseUrl = new URL(response.url || requestUrl);
+  return (
+    response.ok &&
+    response.type !== "opaque" &&
+    responseUrl.origin === self.location.origin &&
+    !/\b(?:private|no-store)\b/i.test(cacheControl) &&
+    !hasVaryWildcard
+  );
+}
+
+async function cachePublicFile(cache, arquivo) {
+  const url = new URL(arquivo, self.registration.scope);
+  try {
+    const response = await fetch(new Request(url.href, { cache: "no-cache" }));
+    if (responseCanBeCached(response, url.href)) {
+      await cache.put(url.href, response.clone());
+    }
+  } catch (error) {
+    console.warn("PWA: recurso não armazenado", arquivo, error);
+  }
+}
 
 self.addEventListener("install", (evento) => {
   evento.waitUntil(
     caches
       .open(CACHE)
       .then(async (cache) => {
-        await Promise.all(
-          ARQUIVOS.map((arquivo) =>
-            cache.add(arquivo).catch((erro) => {
-              console.warn("PWA: recurso não armazenado", arquivo, erro);
-            })
-          )
-        );
+        await Promise.all(ARQUIVOS.map((arquivo) => cachePublicFile(cache, arquivo)));
       })
       .then(() => self.skipWaiting())
   );
@@ -62,7 +89,13 @@ self.addEventListener("activate", (evento) => {
   evento.waitUntil(
     caches
       .keys()
-      .then((nomes) => Promise.all(nomes.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
+      .then((nomes) =>
+        Promise.all(
+          nomes
+            .filter((nome) => nome.startsWith(CACHE_PREFIX) && nome !== CACHE)
+            .map((nome) => caches.delete(nome))
+        )
+      )
       .then(() => self.clients.claim())
   );
 });
@@ -73,22 +106,34 @@ self.addEventListener("fetch", (evento) => {
 
   // Só mexe em GET do próprio site. API (Render), fontes e outros sites passam direto.
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
-  if (url.pathname.includes("/api/")) return;
+  if (
+    url.pathname.includes("/api/") ||
+    url.pathname.startsWith(ADMIN_PATH) ||
+    !CACHEABLE_PATHS.has(url.pathname)
+  ) {
+    return;
+  }
 
   evento.respondWith(
-      fetch(req)
-        .then((resposta) => {
-          const responseUrl = new URL(resposta.url || req.url);
-          if (resposta.ok && responseUrl.origin === self.location.origin) {
-          const copia = resposta.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copia));
-        }
-        return resposta;
-      })
-      .catch(() =>
-        caches.match(req, { ignoreSearch: true }).then(
-          (guardado) => guardado || (req.mode === "navigate" ? caches.match("./pages/index.html") : undefined)
+    fetch(req).then((resposta) => {
+      if (responseCanBeCached(resposta, req.url)) {
+        evento.waitUntil(
+          caches.open(CACHE).then((cache) => cache.put(req, resposta.clone()))
+        );
+      }
+      return resposta;
+    }).catch(() =>
+      caches.open(CACHE).then((cache) =>
+        cache.match(req, { ignoreSearch: true }).then(
+          (guardado) =>
+            guardado ||
+            (req.mode === "navigate"
+              ? cache.match(
+                  new URL("./pages/index.html", self.registration.scope).href
+                )
+              : undefined)
         )
       )
+    )
   );
 });

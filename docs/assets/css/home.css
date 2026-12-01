@@ -2895,8 +2895,44 @@ body[data-theme="dark"] .active-alert-item p {
 }
 
 .accessibility-option[aria-pressed="true"] {
+  background: #e6f5ee;
+  color: #104c38;
   border-color: var(--deep-mint);
   box-shadow: inset 0 0 0 1px var(--deep-mint);
+  font-weight: 700;
+}
+
+.accessibility-option-state {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #e8eef3;
+  color: #344e62;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.accessibility-option[aria-pressed="true"] .accessibility-option-state {
+  background: #087c5a;
+  color: #fff;
+}
+
+body[data-theme="dark"] .accessibility-option[aria-pressed="true"] {
+  background: #1b513b;
+  border-color: #78e1ae;
+  color: #fff;
+}
+
+body[data-theme="dark"]
+  .accessibility-option[aria-pressed="true"]
+  .accessibility-option-state {
+  background: #baf5d1;
+  color: #123c2a;
+}
+
+body.high-contrast .accessibility-option[aria-pressed="true"] {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
 }
 
 body[data-theme="dark"] {

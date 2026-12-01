@@ -4,6 +4,8 @@
 #include <MAX30105.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include <cstring>
+#include <time.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
@@ -581,10 +583,26 @@ bool sendReading(bool panicEvent, const PanicSnapshot& panicSnapshot) {
   client.setConnectTimeout(1000);
   client.setTimeout(1000);
 #endif
+#if defined(WOKWI_SIMULATION)
   if (!client.begin(kApiUrl)) {
     Serial.println("[API] Nao foi possivel iniciar requisicao HTTP");
     return false;
   }
+#else
+  if (kApiRootCA[0] == '\0' ||
+      std::strncmp(kApiUrl, "https://", 8) != 0) {
+    Serial.println("[API] Configure HTTPS e o certificado raiz confiavel");
+    return false;
+  }
+  if (time(nullptr) < 1704067200) {
+    Serial.println("[API] Relogio ainda nao sincronizado; envio bloqueado");
+    return false;
+  }
+  if (!client.begin(kApiUrl, kApiRootCA)) {
+    Serial.println("[API] Nao foi possivel iniciar HTTPS validado");
+    return false;
+  }
+#endif
   client.addHeader("Content-Type", "application/json");
   client.addHeader("X-Device-Token", kDeviceToken);
   const int status = client.POST(body);
@@ -642,6 +660,9 @@ void setup() {
   WiFi.setSleep(true);
   WiFi.setAutoReconnect(true);
   WiFi.begin(kWifiSsid, kWifiPassword, kWifiChannel);
+#if !defined(WOKWI_SIMULATION)
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+#endif
   lastWifiAttemptAt = millis();
   lastReadingAt = millis();
   lastReadingAttemptAt = millis() - kReadingRetryIntervalMs;

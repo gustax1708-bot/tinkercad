@@ -35,6 +35,8 @@ As páginas compartilham uma navegação fixa que conecta a Home, Medicamentos, 
 
 O botão flutuante de acessibilidade permite alternar tema claro/escuro, alto contraste, texto ampliado e movimento reduzido. Os dados de perfil e medicamentos ficam no armazenamento local do navegador. Os lembretes só funcionam enquanto a página estiver aberta; notificações do sistema dependem da permissão do navegador. As páginas publicadas incluem metadados para busca e compartilhamento, favicon, `robots.txt` e `sitemap.xml`. Não há analytics configurado; o aviso de privacidade informa o uso de armazenamento local. Os formulários de perfil e medicamentos são locais, sem envio a um servidor, portanto não há endpoint público que receba spam. A imagem `Cura+.png` na raiz do repositório não faz parte dos arquivos publicados pelo GitHub Pages.
 
+O dashboard também pode ser instalado como PWA em navegadores móveis compatíveis. No Android, use a opção **Instalar** quando aparecer ou o menu do navegador; no iPhone/iPad, abra no Safari e use **Compartilhar → Adicionar à Tela de Início**. A instalação depende de HTTPS (ou `localhost`) e do suporte da versão do navegador; nenhum site consegue forçar a instalação em todos os aparelhos. O service worker mantém apenas páginas e recursos públicos permitidos no cache e ignora `/api/`, `/admin/` e respostas marcadas como privadas ou `no-store`.
+
 O acesso ao perfil e a ação de entrar/sair ficam nos ícones do canto superior direito. O rodapé da navegação identifica a conta ativa, e a saudação exibe o nome do usuário conectado.
 
 ## Iniciar site e API
@@ -160,11 +162,11 @@ No plano gratuito, a API do Render pode suspender após inatividade e demorar pa
 
 Para compatibilidade com serviços Render já configurados, a API também aceita `ADMIN_USER` no lugar de `ADMIN_USERNAME` e `ADMIN_TOKEN` como alternativa a `ADMIN_SESSION_SECRET`. Prefira configurar um novo `ADMIN_SESSION_SECRET` aleatório no Render: ele tem precedência e evita reutilizar a antiga chave administrativa.
 
-Se o serviço Render já tiver a variável antiga `ADMIN_PASSWORD`, remova-a e configure `ADMIN_PASSWORD_HASH` antes de atualizar a API; a inicialização recusa deliberadamente configurações que contenham uma senha administrativa em texto puro. O hash é criado localmente pelo utilitário interativo e pode ser usado tanto no Render quanto no desenvolvimento.
+Se o serviço Render já tiver a variável `ADMIN_PASSWORD`, você pode manter exatamente a mesma senha de acesso: execute `py -3 CURA\api.py --hash-admin-password` localmente e digite a senha atual do Render nas duas solicitações (ela não aparece no terminal). Depois, substitua `ADMIN_PASSWORD` por `ADMIN_PASSWORD_HASH` no Render e cole somente o hash gerado. Isso não troca a senha usada no login; troca apenas o valor armazenado na configuração do servidor. A API recusa deliberadamente senhas em texto puro, e não consegue alterar as variáveis do Render por conta própria. Não compartilhe sua senha nem o hash no chat ou no repositório.
 
-Para conectar uma placa física, copie `DEVICE_TOKEN` da área **Environment** do Render para `DEVICE_API_TOKEN` em `CURA/include/secrets.h` e configure `DEVICE_API_URL` com `https://<endereco-do-servico>/api/v1/readings`. O relay lê o token desse arquivo local e nunca o inclui no firmware.
+Para conectar uma placa física, copie `DEVICE_TOKEN` da área **Environment** do Render para `DEVICE_API_TOKEN` em `CURA/include/secrets.h`. Configure `DEVICE_API_URL` com `https://<endereco-do-servico>/api/v1/readings` e `DEVICE_API_ROOT_CA` com a CA raiz confiável do certificado desse serviço. O exemplo já inclui a raiz usada pelo domínio `cura-plus-api.onrender.com`. O firmware valida a cadeia TLS e o hostname antes de enviar o token e a telemetria; também exige o relógio sincronizado por NTP. Se HTTPS, CA ou horário não estiverem válidos, a transmissão é bloqueada.
 
-Por padrão, cada computador executa sua própria cópia do dashboard, API e banco SQLite, e a API escuta apenas em `127.0.0.1`. Para usar uma placa física na mesma rede Wi-Fi ou conectar o Wokwi pelo **Private IoT Gateway**, inicie a API em modo de rede local. Isso não publica o dashboard nem a API na internet:
+Por padrão, cada computador executa sua própria cópia do dashboard, API e banco SQLite, e a API escuta apenas em `127.0.0.1`. O **Private IoT Gateway** do Wokwi consegue alcançar o serviço local sem expor a API na rede. A configuração de rede abaixo é somente para desenvolvimento e administração; não use a API HTTP local para enviar telemetria real de uma pulseira. O firmware físico envia os dados ao endpoint HTTPS do Render:
 
 ```powershell
 # Gere o hash da senha com "py -3 CURA\api.py --hash-admin-password" e cole-o
@@ -187,24 +189,24 @@ $env:ADMIN_SESSION_SECRET = $adminSessionSecret
 py -3 tools/dev_services.py
 ```
 
-Copie esse token para `DEVICE_API_TOKEN` em `CURA/include/secrets.h`. Para a placa física, configure `DEVICE_API_URL` com o IPv4 do computador que está rodando a API, por exemplo `http://192.168.1.25:8000/api/v1/readings` (descubra o endereço com `ipconfig` no Windows). A placa e o computador precisam estar na mesma rede local; permita conexões TCP de entrada na porta da API somente no perfil de rede privada, se o firewall solicitar. Não crie encaminhamento de portas no roteador nem libere a porta para redes públicas.
+O modo de API local em `0.0.0.0` serve para desenvolvimento e simulação na rede privada; não envie por HTTP leituras reais nem `DEVICE_TOKEN` nessa conexão. Para uma pulseira física, use o endpoint HTTPS do Render com a CA raiz configurada em `DEVICE_API_ROOT_CA`. Nunca crie encaminhamento de portas no roteador nem libere a porta local para redes públicas.
 
-Por padrão, o Wokwi usa o perfil Render: ele envia telemetria sintética ao relay local, que encaminha os dados para a API do Render por HTTPS. Copie o `DEVICE_TOKEN` do Render para `DEVICE_API_TOKEN` no arquivo local ignorado `CURA/include/secrets.h`; o relay lê esse valor e não o inclui no firmware. Use o **Private IoT Gateway** do Wokwi para conectar o simulador à porta local `8080`. Use somente leituras simuladas.
+Por padrão, o Wokwi usa o perfil Render: ele envia telemetria sintética com o token local `dev-token` ao relay em `localhost:8080`; o relay lê o token verdadeiro de `CURA/include/secrets.h` e o encaminha à API do Render por HTTPS. O token verdadeiro não é incluído no firmware Wokwi. Use o **Private IoT Gateway** para conectar o simulador à porta local `8080` e somente leituras simuladas.
 
-Para enviar dados à API local em vez do Render, selecione `CURA/wokwi.local.toml`, compile com `pio run -e wokwi` e use o gateway para alcançar a porta `8000`. Configure o mesmo token aleatório em `DEVICE_API_TOKEN` no `secrets.h` e na variável `DEVICE_TOKEN` da API local. Se usar uma porta diferente, ajuste `WOKWI_API_URL` para `http://host.wokwi.internal:<porta>/api/v1/readings`. Redes escolares podem bloquear conexões locais ou o gateway; nesse caso, a política de rede precisa permitir o tráfego.
+Para enviar dados simulados à API local em vez do Render, selecione `CURA/wokwi.local.toml`, compile com `pio run -e wokwi` e use o gateway para alcançar a porta `8000`. Esse perfil usa somente o token público de demonstração `dev-token`, nunca o segredo da pulseira. Mantenha a API local em `127.0.0.1`; não use esse perfil com dados reais nem exponha essa chave de demonstração à rede. Se usar uma porta diferente, ajuste `WOKWI_API_URL` para `http://host.wokwi.internal:<porta>/api/v1/readings`. Redes escolares podem bloquear conexões locais ou o gateway; nesse caso, a política de rede precisa permitir o tráfego.
 
 O servidor local do dashboard continua restrito ao próprio computador em `127.0.0.1:8080`. Ao aceitar conexões da rede, a API exige um `DEVICE_TOKEN` e um `ADMIN_SESSION_SECRET` com pelo menos 32 caracteres. Usuário e senha administrativos não têm limite de caracteres por campo; o corpo total do login é limitado a 64 KiB para proteger o servidor. `GET /api/v1/latest` e `GET /api/v1/history` permanecem públicos; logs e ações de alerta exigem uma sessão obtida em `/admin/`. Gravações da pulseira exigem o token do dispositivo. O servidor local encaminha a sessão ao backend sem armazenar a senha. O CORS aceita apenas `http://localhost:8080` e a origem do GitHub Pages.
 
 ## Configurar o firmware
 
-Crie `CURA/include/secrets.h` a partir do exemplo e configure SSID, senha, URL e um token aleatório próprio:
+Crie `CURA/include/secrets.h` a partir do exemplo e configure SSID, senha, URL HTTPS, CA raiz confiável e token aleatório próprio:
 
 ```bash
 cd CURA
 cp include/secrets.example.h include/secrets.h
 ```
 
-`secrets.h` é ignorado pelo Git. Configure `DEVICE_API_TOKEN` nesse arquivo para uma placa física e para o relay Render. O perfil Wokwi-Render usa somente o token local não secreto `dev-token` para falar com o relay; o perfil Wokwi local também usa `dev-token` para falar com a API local.
+`secrets.h` é ignorado pelo Git. Configure `DEVICE_API_TOKEN` nesse arquivo para a placa física; use o valor de `DEVICE_TOKEN` do Render. O perfil físico transmite apenas via HTTPS com validação da CA configurada. Os perfis Wokwi usam exclusivamente o token local não secreto `dev-token` para dados sintéticos e não leem o token real do arquivo de segredos.
 
 ### Ligações
 
