@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from unittest.mock import patch
 
+from urllib.error import URLError
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -37,6 +38,47 @@ class LocalServerTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.server_thread.join(timeout=2)
+
+    def test_readiness_probe_treats_disconnected_site_as_offline(self):
+        with patch.object(
+            dev_services,
+            "urlopen",
+            side_effect=http.client.RemoteDisconnected(
+                "Remote end closed connection without response"
+            ),
+        ):
+            status, body = dev_services.get_response(dev_services.SITE_URL)
+
+        self.assertIsNone(status)
+        self.assertEqual(body, b"")
+        self.assertFalse(dev_services.site_is_running())
+
+    def test_readiness_probe_treats_url_errors_as_offline(self):
+        with patch.object(
+            dev_services, "urlopen", side_effect=URLError("connection refused")
+        ):
+            status, body = dev_services.get_response(dev_services.SITE_URL)
+
+        self.assertIsNone(status)
+        self.assertEqual(body, b"")
+
+    def test_occupied_service_port_returns_actionable_error(self):
+        with (
+            patch.object(dev_services, "SITE_PORT", 18080),
+            patch.object(dev_services, "site_is_running", return_value=False),
+            patch.object(
+                dev_services,
+                "make_site_server",
+                side_effect=OSError("address already in use"),
+            ),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError, "SITE_PORT com outra porta"
+            ):
+                dev_services.ensure_service(
+                    "Site", dev_services.site_is_running,
+                    dev_services.make_site_server, [],
+                )
 
     def test_local_api_generates_ephemeral_admin_credentials_on_loopback(self):
         original_values = {

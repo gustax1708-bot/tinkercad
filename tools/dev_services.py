@@ -1,5 +1,6 @@
 import argparse
 import functools
+import http.client
 import json
 import os
 import secrets
@@ -80,7 +81,7 @@ def get_response(url, headers=None, data=None, method=None, timeout=1):
             return response.status, response.read()
     except HTTPError as error:
         return error.code, error.read()
-    except URLError:
+    except (URLError, http.client.HTTPException, OSError):
         return None, b""
 
 
@@ -328,7 +329,20 @@ def ensure_service(name, is_running, create_server, owned_servers):
         print(f"{name}: ja ativo", flush=True)
         return
 
-    server = create_server()
+    try:
+        server = create_server()
+    except OSError as error:
+        if is_running():
+            print(f"{name}: ja ativo", flush=True)
+            return
+        port_setting = "API_PORT" if name == "API" else "SITE_PORT"
+        port = API_PORT if name == "API" else SITE_PORT
+        raise RuntimeError(
+            f"{name}: nao foi possivel iniciar na porta {port}; ela pode estar "
+            f"ocupada por outro processo. Encerre esse processo ou configure "
+            f"{port_setting} com outra porta."
+        ) from error
+
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     owned_servers.append(server)
