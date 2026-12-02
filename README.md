@@ -106,14 +106,12 @@ py -3 tools/dev_services.py
 python3 tools/dev_services.py
 ```
 
-O launcher inicia ou reutiliza o dashboard e a API naquele computador. No terminal, ele mostra o link do painel local; esse endereço abre o dashboard ligado à API e ao banco SQLite locais:
+O launcher inicia ou reutiliza o dashboard e a API naquele computador:
 
 | Serviço | Endereço | Uso |
 | --- | --- | --- |
 | Dashboard | `http://localhost:8080/` | Acesso local |
 | API HTTP | `http://localhost:8000` | Dashboard e desenvolvimento local |
-
-Para que o painel local mostre os dados de um Wokwi executado neste computador, selecione `CURA/wokwi.local.toml`, compile o ambiente `wokwi` e inicie o simulador com o **Private IoT Gateway** ativo. O site publicado continua usando sua configuração Render e não é alterado por esse modo local.
 
 O dashboard usa HTTP local e encaminha `/api/v1/health`, `/api/v1/latest`, `/api/v1/history` e as ações de alerta para a API.
 O banco SQLite fica em `CURA/readings.sqlite3` e mantém as leituras e alertas entre reinicializações do serviço nesse computador. Para iniciar sem conflito caso as portas padrão já estejam em uso, configure portas alternativas antes de executar:
@@ -201,9 +199,9 @@ py -3 tools/dev_services.py
 
 O modo de API local em `0.0.0.0` serve para desenvolvimento e simulação na rede privada; não envie por HTTP leituras reais nem `DEVICE_TOKEN` nessa conexão. Para uma pulseira física, use o endpoint HTTPS do Render com a CA raiz configurada em `DEVICE_API_ROOT_CA`. Nunca crie encaminhamento de portas no roteador nem libere a porta local para redes públicas.
 
-Para manter o fluxo publicado como está, o perfil `CURA/wokwi.toml` usa o relay local em `localhost:8080`, que encaminha a telemetria sintética à API do Render por HTTPS. O relay lê o token verdadeiro de `CURA/include/secrets.h`; esse token não é incluído no firmware Wokwi. Use o **Private IoT Gateway** para conectar o simulador à porta local `8080`.
+Por padrão, o Wokwi usa o perfil Render: ele envia telemetria sintética com o token local `dev-token` ao relay em `localhost:8080`; o relay lê o token verdadeiro de `CURA/include/secrets.h` e o encaminha à API do Render por HTTPS. O token verdadeiro não é incluído no firmware Wokwi. Use o **Private IoT Gateway** para conectar o simulador à porta local `8080` e somente leituras simuladas.
 
-Para que o painel aberto em `http://localhost:8080/` mostre dados somente no computador local, selecione `CURA/wokwi.local.toml`, compile com `pio run -e wokwi` e inicie o simulador com o **Private IoT Gateway** ativo. Esse perfil envia as leituras à API local na porta `8000`, que as salva em `CURA/readings.sqlite3`; o dashboard local lê essa mesma API. Ele usa apenas o token de demonstração `dev-token`, nunca o segredo da pulseira. Mantenha a API local em `127.0.0.1`, use esse perfil apenas com dados simulados e não exponha a chave de demonstração à rede. Se alterar a porta da API, ajuste `WOKWI_API_URL` para `http://host.wokwi.internal:<porta>/api/v1/readings`. Redes escolares podem bloquear o Private IoT Gateway ou o acesso às portas locais.
+Para enviar dados simulados à API local em vez do Render, selecione `CURA/wokwi.local.toml`, compile com `pio run -e wokwi` e use o gateway para alcançar a porta `8000`. Esse perfil usa somente o token público de demonstração `dev-token`, nunca o segredo da pulseira. Mantenha a API local em `127.0.0.1`; não use esse perfil com dados reais nem exponha essa chave de demonstração à rede. Se usar uma porta diferente, ajuste `WOKWI_API_URL` para `http://host.wokwi.internal:<porta>/api/v1/readings`. Redes escolares podem bloquear conexões locais ou o gateway; nesse caso, a política de rede precisa permitir o tráfego.
 
 O servidor local do dashboard continua restrito ao próprio computador em `127.0.0.1:8080`. Ao aceitar conexões da rede, a API exige um `DEVICE_TOKEN` e um `ADMIN_SESSION_SECRET` com pelo menos 32 caracteres. Usuário e senha administrativos não têm limite de caracteres por campo; o corpo total do login é limitado a 64 KiB para proteger o servidor. `GET /api/v1/latest` e `GET /api/v1/history` permanecem públicos; logs e ações de alerta exigem uma sessão obtida em `/admin/`. Gravações da pulseira exigem o token do dispositivo. O servidor local encaminha a sessão ao backend sem armazenar a senha. O CORS aceita apenas `http://localhost:8080` e a origem do GitHub Pages.
 
@@ -264,12 +262,7 @@ docker run --rm -v "$PWD":/workspace -w /workspace \
 	wokwi/builder-clang-wasm make build-chip
 ```
 
-Como `wokwi.toml`, `wokwi.local.toml` e `diagram.json` ficam dentro de `CURA/`, ao abrir a raiz do repositório no VS Code selecione **F1 → Wokwi: Select Config File** e escolha o perfil desejado:
-
-- **Painel local neste computador:** selecione `CURA/wokwi.local.toml`, inicie `tools/dev_services.py` e abra o link local exibido no terminal. Habilite o **Private IoT Gateway**, compile com `pio run -e wokwi` e inicie o simulador com **Wokwi: Start Simulator**. As leituras são gravadas na API e no SQLite locais.
-- **Site publicado, como já funciona:** selecione `CURA/wokwi.toml`, configure `CURA/include/secrets.h` com o token do Render, inicie `tools/dev_services.py`, habilite o **Private IoT Gateway**, compile com `pio run -e wokwi-render` e inicie o simulador. A telemetria segue para o Render e o dashboard publicado continua atualizando a cada 10 segundos.
-
-Os caminhos de firmware e chips são relativos ao TOML selecionado. Os artefatos de firmware são `CURA/.pio/build/wokwi/firmware.bin` no modo local e `CURA/.pio/build/wokwi-render/firmware.bin` no modo Render; os chips são `CURA/Sensor_Saturacao.chip.wasm`, `CURA/MAX30205.chip.wasm` e `CURA/MAX17048.chip.wasm`. O MAX30102 simulado usa 100 Hz com média de quatro amostras, resultando em 25 amostras por segundo.
+Como `wokwi.toml` e `diagram.json` ficam dentro de `CURA/`, ao abrir a raiz do repositório no VS Code selecione **F1 → Wokwi: Select Config File → `CURA/wokwi.toml`**. Crie `CURA/include/secrets.h` com o token do Render, inicie `tools/dev_services.py`, habilite o **Private IoT Gateway**, compile com `pio run -e wokwi-render` e use **Wokwi: Start Simulator**. Abra o dashboard publicado; ele atualiza a cada 10 segundos. Para voltar ao endpoint local, selecione `CURA/wokwi.local.toml` e compile com `pio run -e wokwi`. Os caminhos de firmware e chips são relativos ao TOML selecionado; os artefatos gerados são `CURA/.pio/build/wokwi-render/firmware.bin` (ou `CURA/.pio/build/wokwi/firmware.bin` no modo local), `CURA/Sensor_Saturacao.chip.wasm`, `CURA/MAX30205.chip.wasm` e `CURA/MAX17048.chip.wasm`. O MAX30102 simulado usa 100 Hz com média de quatro amostras, resultando em 25 amostras por segundo.
 
 Os controles customizados ajustam frequência cardíaca (40-180 bpm), SpO2 (80-100%), temperatura MAX30205 (0-50 °C) e carga simulada da bateria (0-100%). O MPU6050 pode ser ajustado pelos atributos de aceleração do diagrama. Esses controles são apenas simulação; a carga no Wokwi não estima consumo nem comprova autonomia.
 
