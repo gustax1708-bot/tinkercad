@@ -2,6 +2,7 @@ import argparse
 import functools
 import json
 import os
+import secrets
 import sys
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +45,32 @@ def render_device_token():
 
 
 RENDER_DEVICE_TOKEN = render_device_token()
+
+
+def configure_ephemeral_local_admin(api):
+    admin_settings = (
+        "ADMIN_USERNAME",
+        "ADMIN_USER",
+        "ADMIN_PASSWORD_HASH",
+        "ADMIN_SESSION_SECRET",
+        "ADMIN_TOKEN",
+    )
+    if (
+        api.HOST != "127.0.0.1"
+        or os.getenv("ADMIN_PASSWORD")
+        or any(os.getenv(setting) for setting in admin_settings)
+    ):
+        return
+
+    password = secrets.token_urlsafe(24)
+    api.ADMIN_USERNAME = "admin"
+    api.ADMIN_PASSWORD_HASH = api.hash_admin_password(password)
+    api.ADMIN_SESSION_SECRET = secrets.token_urlsafe(32)
+    print(
+        "[API] Admin local temporario (somente neste processo): "
+        f"usuario=admin senha={password}",
+        flush=True,
+    )
 
 
 def get_response(url, headers=None, data=None, method=None, timeout=1):
@@ -114,6 +141,7 @@ def make_api_server():
     import api
 
     api.SITE_URL = SITE_URL
+    configure_ephemeral_local_admin(api)
     api.validate_security_configuration()
     return ThreadingHTTPServer((api.HOST, api.PORT), api.ApiHandler)
 

@@ -116,12 +116,20 @@ O launcher inicia ou reutiliza o dashboard e a API naquele computador:
 O dashboard usa HTTP local e encaminha `/api/v1/health`, `/api/v1/latest`, `/api/v1/history` e as ações de alerta para a API.
 O banco SQLite fica em `CURA/readings.sqlite3` e mantém as leituras e alertas entre reinicializações do serviço nesse computador. Para iniciar sem conflito caso as portas padrão já estejam em uso, configure portas alternativas antes de executar:
 
-Para usar `/admin` localmente, gere um hash antes de iniciar os serviços. No PowerShell, na raiz do repositório, execute `py -3 CURA\api.py --hash-admin-password`, informe e confirme a senha sem que ela apareça no terminal, e copie somente o hash impresso para `$env:ADMIN_PASSWORD_HASH`. Depois inicie `py -3 tools/dev_services.py` e acesse `http://localhost:8080/admin/`. Na implantação do Render, configure `ADMIN_USERNAME` e `ADMIN_PASSWORD_HASH` em **Environment** e entre em `https://gustax1708-bot.github.io/tinkercad/admin/`. O servidor guarda apenas um hash PBKDF2-HMAC-SHA256 com salt aleatório; nunca configure a senha em texto puro. Nunca inclua credenciais no código publicado.
+Quando `tools/dev_services.py` inicia a API local em `127.0.0.1` sem nenhuma configuração administrativa, ele gera uma conta temporária exclusiva daquele processo e mostra usuário e senha no terminal. Use esses dados em `http://localhost:8080/admin/`. A senha aleatória existe apenas na memória durante a execução, muda ao reiniciar o launcher e não é salva em arquivo. Esse atalho é restrito ao loopback: se `API_HOST` estiver configurado para outro endereço, a API continua exigindo credenciais e segredos explícitos.
+
+Para usar uma conta local persistente entre reinicializações, gere um hash com `py -3 CURA\api.py --hash-admin-password`, informe e confirme a senha sem que ela apareça no terminal e configure as três variáveis abaixo. Gere um segredo de sessão aleatório diferente da senha:
 
 ```powershell
+$env:ADMIN_USERNAME = "admin"
 $env:ADMIN_PASSWORD_HASH = "<hash-gerado>"
+$sessionBytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($sessionBytes)
+$env:ADMIN_SESSION_SECRET = [BitConverter]::ToString($sessionBytes).Replace("-", "").ToLowerInvariant()
 py -3 tools/dev_services.py
 ```
+
+Na implantação do Render, configure `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` e `ADMIN_SESSION_SECRET` em **Environment** e entre em `https://gustax1708-bot.github.io/tinkercad/admin/`. O servidor guarda apenas um hash PBKDF2-HMAC-SHA256 com salt aleatório; nunca configure a senha em texto puro. Nunca inclua credenciais no código publicado.
 
 ```powershell
 $env:SITE_PORT = "18080"

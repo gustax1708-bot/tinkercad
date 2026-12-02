@@ -1,4 +1,6 @@
 import http.client
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import sys
 import tempfile
@@ -11,7 +13,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "CURA"))
 
+import api
 import dev_services
 
 
@@ -33,6 +37,98 @@ class LocalServerTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.server_thread.join(timeout=2)
+
+    def test_local_api_generates_ephemeral_admin_credentials_on_loopback(self):
+        original_values = {
+            "HOST": api.HOST,
+            "SITE_URL": api.SITE_URL,
+            "ADMIN_USERNAME": api.ADMIN_USERNAME,
+            "ADMIN_PASSWORD_HASH": api.ADMIN_PASSWORD_HASH,
+            "ADMIN_SESSION_SECRET": api.ADMIN_SESSION_SECRET,
+        }
+        unconfigured_environment = {
+            "API_HOST": "",
+            "ADMIN_USERNAME": "",
+            "ADMIN_USER": "",
+            "ADMIN_PASSWORD": "",
+            "ADMIN_PASSWORD_HASH": "",
+            "ADMIN_SESSION_SECRET": "",
+            "ADMIN_TOKEN": "",
+        }
+        output = StringIO()
+        try:
+            with patch.dict(dev_services.os.environ, unconfigured_environment):
+                api.HOST = "127.0.0.1"
+                api.ADMIN_USERNAME = "admin"
+                api.ADMIN_PASSWORD_HASH = ""
+                api.ADMIN_SESSION_SECRET = (
+                    "local-dev-session-secret-not-for-network-use"
+                )
+                with (
+                    patch.object(
+                        dev_services, "ThreadingHTTPServer", return_value=object()
+                    ),
+                    redirect_stdout(output),
+                ):
+                    server = dev_services.make_api_server()
+
+                self.assertIsNotNone(server)
+                api.validate_security_configuration()
+                self.assertEqual(api.ADMIN_USERNAME, "admin")
+                self.assertTrue(
+                    api.verify_admin_password(
+                        output.getvalue().split("senha=", 1)[1].strip(),
+                        api.ADMIN_PASSWORD_HASH,
+                    )
+                )
+                self.assertIn("somente neste processo", output.getvalue())
+        finally:
+            for name, value in original_values.items():
+                setattr(api, name, value)
+
+    def test_local_admin_fallback_is_not_used_when_api_binds_to_network(self):
+        original_host = api.HOST
+        original_values = {
+            name: getattr(api, name)
+            for name in (
+                "ADMIN_USERNAME",
+                "ADMIN_PASSWORD_HASH",
+                "ADMIN_SESSION_SECRET",
+            )
+        }
+        unconfigured_environment = {
+            "API_HOST": "0.0.0.0",
+            "ADMIN_USERNAME": "",
+            "ADMIN_USER": "",
+            "ADMIN_PASSWORD": "",
+            "ADMIN_PASSWORD_HASH": "",
+            "ADMIN_SESSION_SECRET": "",
+            "ADMIN_TOKEN": "",
+        }
+        output = StringIO()
+        try:
+            with patch.dict(dev_services.os.environ, unconfigured_environment):
+                api.HOST = "0.0.0.0"
+                api.ADMIN_USERNAME = "admin"
+                api.ADMIN_PASSWORD_HASH = ""
+                api.ADMIN_SESSION_SECRET = (
+                    "local-dev-session-secret-not-for-network-use"
+                )
+                with (
+                    patch.object(
+                        dev_services, "ThreadingHTTPServer", return_value=object()
+                    ),
+                    redirect_stdout(output),
+                ):
+                    with self.assertRaisesRegex(
+                        ValueError, "ADMIN_PASSWORD_HASH"
+                    ):
+                        dev_services.make_api_server()
+            self.assertNotIn("senha=", output.getvalue())
+        finally:
+            api.HOST = original_host
+            for name, value in original_values.items():
+                setattr(api, name, value)
 
     def test_render_token_is_read_from_ignored_local_secrets_file(self):
         with tempfile.TemporaryDirectory() as temp_dir:
