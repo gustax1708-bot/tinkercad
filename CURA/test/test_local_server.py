@@ -80,6 +80,23 @@ class LocalServerTests(unittest.TestCase):
                     dev_services.make_site_server, [],
                 )
 
+    def test_launcher_prints_only_the_local_dashboard_link(self):
+        output = StringIO()
+        with (
+            patch.object(dev_services.sys, "argv", ["dev_services.py"]),
+            patch.object(dev_services, "ensure_service"),
+            patch.object(dev_services.threading, "Event") as event,
+            redirect_stdout(output),
+        ):
+            event.return_value.wait.return_value = None
+            result = dev_services.main()
+
+        self.assertEqual(result, 0)
+        self.assertIn(f"Painel local: {dev_services.SITE_URL}", output.getvalue())
+        self.assertIn("CURA/wokwi.local.toml", output.getvalue())
+        self.assertNotIn("https://", output.getvalue())
+        self.assertNotIn(dev_services.API_BASE_URL, output.getvalue())
+
     def test_local_api_generates_ephemeral_admin_credentials_on_loopback(self):
         original_values = {
             "HOST": api.HOST,

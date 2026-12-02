@@ -25,7 +25,7 @@
         "background": {
           "activeOnStart": true,
           "beginsPattern": "^Iniciando servicos CUIDA\\+",
-          "endsPattern": "^CUIDA\\+ pronto:"
+          "endsPattern": "^Painel local:"
         }
       },
       "runOptions": {

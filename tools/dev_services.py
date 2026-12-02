@@ -366,11 +366,12 @@ def main():
     try:
         ensure_service("API", api_is_running, make_api_server, owned_servers)
         ensure_service("Site", site_is_running, make_site_server, owned_servers)
+        print(f"Painel local: {SITE_URL}", flush=True)
         print(
-            f"CUIDA+ pronto: site {SITE_URL} | API {API_BASE_URL}",
+            "Para mostrar leituras do Wokwi neste painel, selecione "
+            "CURA/wokwi.local.toml e compile o ambiente `wokwi`.",
             flush=True,
         )
-        print("Leituras recebidas aparecem neste terminal; valores ao vivo aparecem no dashboard.", flush=True)
         threading.Event().wait()
     except KeyboardInterrupt:
         print("Encerrando servicos CUIDA+", flush=True)
